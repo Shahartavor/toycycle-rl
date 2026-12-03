@@ -1,2 +1,9 @@
-# toycycle-rl
-A reinforcement learning project that uses Q-learning to decide which toy to offer next in a simulated playroom, where toys lose novelty with use and regain it over time.
+# ToyCycle RL
+ToyCycle RL is a reinforcement learning project about choosing which toy to offer next to a kid in a virtual playroom.
+
+Toys become less interesting with repeated play and can become more interesting again after a break. 
+
+**The goal** is to keep the kid engaged across multiple play sessions.
+### Research question
+Can tabular Q-learning achieve higher cumulative simulated engagement than a fixed rotation or a strategy that always picks the toy with the highest immediate reward?
+
