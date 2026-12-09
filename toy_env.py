@@ -1,12 +1,9 @@
-"""Toy Rotation environment (skeleton).
-
-Fill in the TODOs step by step. Follow the order: __init__ -> reset -> step.
-"""
+"""Toy Rotation environment"""
 import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
 
-# name, appeal a_i, decay delta_i, recovery rho_i   (Table 1 in main.tex)
+# name, appeal a_i, decay delta_i, recovery rho_i   
 TOYS = [
     ("Puzzle",        0.6, 0.30, 0.10),
     ("Musical piano", 0.8, 0.25, 0.15),
@@ -37,16 +34,19 @@ class ToyRotationEnv(gym.Env):
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)   # gives you self.np_random
-
+        
         # TODO 4: start a new episode
         #   - every toy's novelty = 1
         #   - choose K random toys to be out (boolean array self.out)
         #   - sessions since each toy was moved = 0
         #   - time of day = 0 (morning), step counter t = 0
 
-        return self._observe(), {}
+    return self._observe(), {}
 
-    def step(self, action):
+def step(self, action):
+    """step(action): one time step (one play session)
+    obs, reward, terminated, truncated, info = env.step(action)
+    """
         # TODO 5: apply the action (if it's a swap, update self.out and the counters)
 
         # TODO 6: compute the child's engagement with the toys that are out
