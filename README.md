@@ -4,5 +4,4 @@
 Toys become less interesting with repeated play and can become more interesting again after a break.\
 **The goal** is to keep the kid engaged across multiple play sessions.
 ### Research question
-Can tabular Q-learning achieve higher cumulative simulated engagement than a fixed rotation or a strategy that always picks the toy with the highest immediate reward?
-
+Can tabular Q-learning achieve more simulated playtime over X days than a fixed rotation or random toy-pair selection?
