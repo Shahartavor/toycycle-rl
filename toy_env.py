@@ -1,69 +1,80 @@
-"""Toy Rotation environment"""
-import numpy as np
+"""Gymnasium environment for a 28-day toy rotation experiment."""
+
+from itertools import combinations
+from operator import index
+
 import gymnasium as gym
 from gymnasium import spaces
 
-# name, appeal a_i, decay delta_i, recovery rho_i   
-TOYS = [
-    ("Puzzle",        0.6, 0.30, 0.10),
-    ("Musical piano", 0.8, 0.25, 0.15),
-    ("Teddy bear",    0.9, 0.10, 0.08),
-    ("Race car",      0.7, 0.20, 0.20),
-    ("Ball",          0.5, 0.10, 0.25),
-]
+
+# Toy name, minutes of play when ready, days needed to renew.
+TOYS = (
+    ("Puzzle", 8, 3),
+    ("Musical piano", 10, 2),
+    ("Teddy bear", 12, 4),
+    ("Race car", 7, 2),
+    ("Ball", 5, 1),
+)
 
 
 class ToyRotationEnv(gym.Env):
-    def __init__(self, n_out=2, horizon=100):
-        super().__init__()
-        self.N = len(TOYS)      # number of toys
-        self.K = n_out          # toys out at once
-        self.H = horizon        # sessions per episode
+    """Present one pair of toys per day and earn their combined playtime.
 
-        # TODO 1: store appeal, decay and recovery as numpy arrays
-        # hint: self.appeal = np.array([t[1] for t in TOYS])
-
-        # TODO 2: build the list of actions
-        # action 0 = keep; every other action = (toy to put away, toy to bring out)
-        # hint: how many actions should there be for N=5, K=2?
-        self.actions = [None]
-
-        # TODO 3: define the Gymnasium spaces
-        # self.action_space = spaces.Discrete(...)
-        # self.observation_space = spaces.Box(low=0, high=1, shape=(...,))
-
-    def reset(self, seed=None, options=None):
-        super().reset(seed=seed)   # gives you self.np_random
-        
-        # TODO 4: start a new episode
-        #   - every toy's novelty = 1
-        #   - choose K random toys to be out (boolean array self.out)
-        #   - sessions since each toy was moved = 0
-        #   - time of day = 0 (morning), step counter t = 0
-
-    return self._observe(), {}
-
-def step(self, action):
-    """step(action): one time step (one play session)
-    obs, reward, terminated, truncated, info = env.step(action)
+    The observation contains days since each toy's last successful play,
+    in TOYS order, followed by the number of decisions remaining. A zero
+    in a toy's position means it has never produced play this episode.
     """
-        # TODO 5: apply the action (if it's a swap, update self.out and the counters)
 
-        # TODO 6: compute the child's engagement with the toys that are out
-        # hint: appeal * novelty of the toys that are out
-        engagement = 0.0
-        reward = engagement   # reward is not defined yet - keep it simple for now
+    def __init__(self, episode_days=28):
+        super().__init__()
+        self.episode_days = index(episode_days)
+        if self.episode_days < 1:
+            raise ValueError("episode_days must be at least 1 day")
 
-        # TODO 7: update novelty
-        #   in play:  n = n * (1 - decay)
-        #   away:     n = n + recovery * (1 - n)
+        # Each action index identifies one unordered pair of toy indices.
+        self.actions = tuple(combinations(range(len(TOYS)), 2))
+        self.action_space = spaces.Discrete(len(self.actions))
+        # state has six slots: one elapsed-day counter per toy, plus one for decisions remaining.
+        self.observation_space = spaces.Tuple(
+            tuple(spaces.Discrete(self.episode_days + 1) for _ in range(len(TOYS) + 1))
+        )
 
-        # TODO 8: advance time (counters, time of day, t) and check if the episode ended
-        terminated = False
+        self._day = 0
+        self._last_play_day = [None] * len(TOYS)
 
-        return self._observe(), reward, terminated, False, {}
+# reset() starts a new episode 
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self._day = 1
+        self._last_play_day = [None] * len(TOYS)
+        return self._observe(), {}
 
+# step(action) runs one day of the simulation using the toy pair the agent chose
+    def step(self, action):
+        if self._day == 0 or self._day > self.episode_days: # means the episode already ended
+            raise RuntimeError("Call reset() before starting a new episode")
+        
+        if not self.action_space.contains(action): # check if the action is valid
+            raise ValueError(f"Invalid action: {action!r}")
+
+        reward = 0
+        for toy in self.actions[int(action)]:
+            _, play_minutes, renewal_days = TOYS[toy]
+            last_play_day = self._last_play_day[toy]
+            if last_play_day is None or self._day - last_play_day >= renewal_days:
+                reward += play_minutes # collect the reward for this toy
+                self._last_play_day[toy] = self._day
+
+        self._day += 1
+        terminated = self._day > self.episode_days
+        return self._observe(), reward, terminated, False, {} # return the observation, reward
+# False is the value of truncated, Gymnasium’s flag for an episode cut short by an external limit.
+
+# The next state, after advancing the day
     def _observe(self):
-        # TODO 9: build the observation the agent sees (no novelty - it's hidden!)
-        #   which toys are out | time since each toy moved | time of day
-        return np.zeros(1, dtype=np.float32)
+        days_since_play = tuple(
+            0 if last_play_day is None else self._day - last_play_day
+            for last_play_day in self._last_play_day
+        )
+        decisions_remaining = self.episode_days - self._day + 1
+        return (*days_since_play, decisions_remaining)
