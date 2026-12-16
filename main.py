@@ -1,5 +1,6 @@
 """Run the fixed and random ToyCycle baselines."""
 
+from argparse import ArgumentParser
 from statistics import mean
 
 from baseline_agents import FixedRotationAgent, RandomAgent
@@ -21,8 +22,19 @@ def run_episode(env, agent):
     return total_minutes
 
 
-def main():
-    env = ToyRotationEnv()
+def main(argv=None):
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--episode-days",
+        type=int,
+        default=28,
+        help="Number of days in each episode (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+    if args.episode_days < 1:
+        parser.error("--episode-days must be at least 1")
+
+    env = ToyRotationEnv(episode_days=args.episode_days)
     fixed_agent = FixedRotationAgent(env)
     random_agent = RandomAgent(env, seed=42)
     random_episodes = 100
@@ -38,7 +50,6 @@ def main():
         f"Random selection: {random_minutes:.2f} minutes on average "
         f"({random_episodes} episodes)"
     )
-
 
 if __name__ == "__main__":
     main()
