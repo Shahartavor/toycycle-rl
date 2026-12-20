@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToyCycle Planner</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f6f5f2;
+    --surface-1: #ffffff;
+    --surface-2: #f0efeb;
+    --border: #e2e0da;
+    --grid: #ebebeb;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --accent: #257de0;
+    --accent-ink: #ffffff;
+    --critical: #dc3c3d;
+    --series-q_learning: #257de0;
+    --series-greedy: #f47230;
+    --series-fixed: #00b894;
+    --series-random: #f2a600;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #111111;
+      --surface-1: #191919;
+      --surface-2: #232323;
+      --border: #333333;
+      --grid: #2c2c2c;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --accent: #338ced;
+      --series-q_learning: #338ced;
+      --series-greedy: #e76624;
+      --series-fixed: #00a888;
+      --series-random: #d28e05;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text-primary);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+.banner {
+  display: block;
+ width: 100%;
+height: 300px;
+object-fit: cover;
+object-position: center;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  margin-bottom: 16px;
+  background: var(--surface-2);
+}
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  h3 { font-size: 15px; margin: 0 0 2px; }
+  .sub { color: var(--text-secondary); margin: 0 0 16px; }
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px; margin-top: 20px;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end; }
+  label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
+  .hint { font-weight: 400; color: var(--text-secondary); font-size: 13px; }
+  input[type=number], input[type=text] {
+    font: inherit; color: inherit; background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; width: 100%;
+  }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=range] { width: 260px; accent-color: var(--accent); }
+  .num-sm { width: 110px !important; }
+  button {
+    font: inherit; font-weight: 600; cursor: pointer; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary);
+    padding: 8px 14px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); padding: 10px 22px; }
+  button:disabled { opacity: .55; cursor: progress; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  th { font-size: 13px; color: var(--text-secondary); font-weight: 600; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .toy-table { max-height: 460px; overflow: auto; }
+  .toy-table td:first-child { color: var(--text-secondary); width: 36px; }
+  .toy-table input[type=number] { width: 110px; }
+  .error { color: var(--critical); font-weight: 600; margin-top: 12px; }
+  .error::before { content: "⚠ "; }
+  .status { color: var(--text-secondary); margin-left: 12px; }
+  .hero { display: flex; flex-wrap: wrap; gap: 32px; align-items: baseline; }
+  .hero .big { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+  .tabs button[aria-pressed=true] { border-color: var(--text-primary); background: var(--surface-1); }
+  .calendar { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+  .day { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface-1); }
+  .day .d { font-size: 12px; color: var(--text-secondary); display: flex; justify-content: space-between; }
+  .day .t { font-weight: 600; font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
+  .day .t.zero { font-weight: 400; color: var(--text-secondary); text-decoration: line-through; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--text-secondary); margin: 8px 0; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart text { fill: var(--text-secondary); font-size: 12px; }
+  .chart .lbl { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
+  .tooltip {
+    position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 2;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 10px; }
+  .muted { color: var(--text-secondary); }
+</style>
+</head>
+<body>
+<main>
+  <img class="banner" src="/static/ToyCycleRL_banner.png" alt="ToyCycle RL: Reinforcement Learning for Kid Engagement. A cartoon robot child surrounded by a teddy bear, ring stacker, ball and toy car on a circular arrow.">
+  <h1 class="visually-hidden">ToyCycle Planner</h1>
+  <p class="sub">Enter your child's toys. The planner tries several strategies, including a reinforcement-learning agent, and shows the rotation that gives the most playtime. Two toys are offered each day.</p>
+
+  <section class="card">
+    <h2>1. Your toys</h2>
+    <p class="sub">"Playtime" is how many minutes your child plays with the toy when it feels new. "Renewal days" is how many days it takes before the toy feels new again.</p>
+    <div class="row" style="margin-bottom:14px">
+      <label class="field">Number of toys
+        <input id="numToys" type="number" class="num-sm" min="2" value="5">
+      </label>
+      <button id="resetToys" type="button">Reset to example toys</button>
+    </div>
+    <div class="toy-table">
+      <table>
+        <thead><tr><th>#</th><th>Toy name</th><th>Playtime (min)</th><th>Renewal days</th></tr></thead>
+        <tbody id="toyRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Plan settings</h2>
+    <div class="row">
+      <label class="field">Number of days: <span id="daysOut"></span>
+        <input id="days" type="range" min="3" max="40" value="28">
+        <span class="hint" id="daysHint"></span>
+      </label>
+      <label class="field">Training episodes (Q-learning)
+        <input id="episodes" type="number" class="num-sm" min="1" value="2000" step="100">
+        <span class="hint" id="episodesHint"></span>
+      </label>
+      <div>
+        <button id="run" class="primary" type="button">Find the best rotation</button>
+        <span id="status" class="status" aria-live="polite"></span>
+      </div>
+    </div>
+    <div id="error" class="error" role="alert" hidden></div>
+  </section>
+
+  <div id="results" hidden>
+    <section class="card">
+      <div class="hero">
+        <div>
+          <div class="muted">Best strategy</div>
+          <div class="big" id="bestName"></div>
+        </div>
+        <div>
+          <div class="muted">Total playtime</div>
+          <div class="big" id="bestMinutes"></div>
+        </div>
+        <div>
+          <div class="muted">Per day on average</div>
+          <div class="big" id="bestPerDay"></div>
+        </div>
+      </div>
+      <p class="sub" id="bestDesc" style="margin-top:10px"></p>
+    </section>
+
+    <section class="card">
+      <h2>The rotation, day by day</h2>
+      <p class="sub">The best plan is selected. You can also view the other strategies. A crossed-out toy has not renewed yet, so it adds no playtime that day.</p>
+      <div class="tabs" id="rotationTabs" role="group" aria-label="Choose a strategy"></div>
+      <div class="calendar" id="calendar"></div>
+    </section>
+
+    <section class="card">
+      <h2>How the strategies compare</h2>
+      <p class="sub" id="compareSub"></p>
+      <div class="grid2">
+        <div>
+          <h3>Total playtime</h3>
+          <div class="chart" id="barChart"></div>
+        </div>
+        <div>
+          <h3>Playtime added up, day by day</h3>
+          <div class="legend" id="lineLegend"></div>
+          <div class="chart" id="lineChart"></div>
+        </div>
+      </div>
+      <div style="margin-top:24px">
+        <h3>Q-learning while it learns</h3>
+        <p class="sub" id="trainSub"></p>
+        <div class="chart" id="trainChart"></div>
+      </div>
+      <details>
+        <summary>Show the numbers as a table</summary>
+        <table style="margin-top:8px">
+          <thead><tr><th>Strategy</th><th class="n">Average minutes</th><th class="n">Lowest</th><th class="n">Highest</th><th class="n">Runs</th></tr></thead>
+          <tbody id="compareTable"></tbody>
+        </table>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  let limits = { max_toys: 30, max_days: 40, max_episodes: 10000, q_seeds: 3 };
+  let exampleToys = [];
+  let toys = [];
+  let lastResult = null;
+  let shownAgent = null;
+
+  const fmt = (v) => Math.round(v).toLocaleString();
+  const color = (key) => `var(--series-${key})`;
+  const minDays = (n) => Math.max(1, Math.ceil(n / 2));
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function newToy(i) { return { name: `Toy ${i + 1}`, minutes: 10, renewal_days: 2 }; }
+
+  function renderToyRows() {
+    const body = $("toyRows");
+    body.innerHTML = "";
+    toys.forEach((toy, i) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${i + 1}</td>
+        <td><input type="text" aria-label="Toy ${i + 1} name" value="${esc(toy.name)}" data-k="name"></td>
+        <td><input type="number" aria-label="Toy ${i + 1} playtime in minutes" min="1" step="1" value="${toy.minutes}" data-k="minutes"></td>
+        <td><input type="number" aria-label="Toy ${i + 1} renewal days" min="1" step="1" value="${toy.renewal_days}" data-k="renewal_days"></td>`;
+      tr.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => {
+        const k = inp.dataset.k;
+        toy[k] = k === "name" ? inp.value : Number(inp.value);
+      }));
+      body.appendChild(tr);
+    });
+  }
+
+  function setToyCount(n) {
+    n = Math.max(2, Math.min(limits.max_toys, Math.round(n) || 2));
+    $("numToys").value = n;
+    while (toys.length < n) toys.push(exampleToys[toys.length] ? { ...exampleToys[toys.length] } : newToy(toys.length));
+    toys.length = n;
+    renderToyRows();
+    updateDays();
+  }
+
+  function updateDays() {
+    const slider = $("days");
+    const lo = minDays(toys.length);
+    slider.min = lo;
+    slider.max = limits.max_days;
+    if (+slider.value < lo) slider.value = lo;
+    $("daysOut").textContent = slider.value;
+    $("daysHint").textContent = `${lo} to ${limits.max_days} days. ${lo} is the fewest days in which each of your ${toys.length} toys can be offered once.`;
+    updateEpisodeCap();
+  }
+
+  let capTimer = null;
+  function updateEpisodeCap() {
+    clearTimeout(capTimer);
+    capTimer = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/episode-cap?toys=${toys.length}&days=${$("days").value}`);
+        const { max_episodes } = await r.json();
+        $("episodes").max = max_episodes;
+        $("episodesHint").textContent = `1 to ${max_episodes.toLocaleString()}. More episodes take longer and usually help Q-learning.`;
+      } catch (_) { /* hint stays as is */ }
+    }, 150);
+  }
+
+  function readInputs() {
+    const episodes = Number($("episodes").value);
+    const max = Number($("episodes").max) || limits.max_episodes;
+    if (!Number.isInteger(episodes) || episodes < 1 || episodes > max) {
+      throw new Error(`Training episodes must be a whole number from 1 to ${max.toLocaleString()}.`);
+    }
+    toys.forEach((t, i) => {
+      if (!(t.minutes > 0)) throw new Error(`Toy ${i + 1}: playtime must be more than 0 minutes.`);
+      if (!Number.isInteger(t.renewal_days) || t.renewal_days < 1) throw new Error(`Toy ${i + 1}: renewal days must be a whole number of at least 1.`);
+    });
+    return { toys, days: Number($("days").value), episodes };
+  }
+
+  async function run() {
+    const err = $("error");
+    err.hidden = true;
+    let body;
+    try { body = readInputs(); } catch (e) { err.textContent = e.message; err.hidden = false; return; }
+    const btn = $("run");
+    btn.disabled = true;
+    $("status").textContent = `Training Q-learning (${limits.q_seeds} runs of ${body.episodes.toLocaleString()} episodes) and testing the other strategies…`;
+    try {
+      const r = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Something went wrong.");
+      lastResult = data;
+      shownAgent = data.best;
+      renderResults();
+      $("status").textContent = `Done in ${data.seconds}s.`;
+      $("results").hidden = false;
+      $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      err.textContent = e.message; err.hidden = false; $("status").textContent = "";
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---------- results ----------
+  function renderResults() {
+    const d = lastResult;
+    const best = d.agents.find((a) => a.key === d.best);
+    $("bestName").innerHTML = `<span class="swatch" style="background:${color(best.key)}"></span>${esc(best.name)}`;
+    $("bestMinutes").textContent = `${fmt(best.mean_minutes)} min`;
+    $("bestPerDay").textContent = `${(best.mean_minutes / d.days).toFixed(1)} min`;
+    $("bestDesc").textContent = best.description;
+    $("compareSub").textContent = `${d.toys.length} toys over ${d.days} days. Q-learning trained on ${d.episodes.toLocaleString()} episodes, ${d.q_seeds} separate runs (its bar shows the average, its rotation the best run). Random is the average of ${d.agents.find((a) => a.key === "random").runs} runs.`;
+    renderTabs();
+    renderCalendar();
+    renderBar();
+    renderLines();
+    renderTraining();
+    $("compareTable").innerHTML = [...d.agents].sort((a, b) => b.mean_minutes - a.mean_minutes).map((a) =>
+      `<tr><td><span class="swatch" style="background:${color(a.key)}"></span>${esc(a.name)}${a.key === d.best ? " (best)" : ""}</td>
+       <td class="n">${a.mean_minutes.toFixed(1)}</td><td class="n">${fmt(a.min_minutes)}</td><td class="n">${fmt(a.max_minutes)}</td><td class="n">${a.runs}</td></tr>`).join("");
+  }
+
+  function renderTabs() {
+    const wrap = $("rotationTabs");
+    wrap.innerHTML = "";
+    lastResult.agents.forEach((a) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("aria-pressed", a.key === shownAgent);
+      b.innerHTML = `<span class="swatch" style="background:${color(a.key)}"></span>${esc(a.name)}${a.key === lastResult.best ? " (best)" : ""} · ${fmt(a.mean_minutes)} min`;
+      b.onclick = () => { shownAgent = a.key; renderTabs(); renderCalendar(); };
+      wrap.appendChild(b);
+    });
+  }
+
+  function renderCalendar() {
+    const agent = lastResult.agents.find((a) => a.key === shownAgent);
+    $("calendar").innerHTML = agent.rotation.map((day) => `
+      <div class="day">
+        <div class="d"><span>Day ${day.day}</span><span>${fmt(day.minutes)} min</span></div>
+        ${day.toys.map((t) => `<div class="t${t.minutes ? "" : " zero"}" title="${t.minutes ? t.minutes + " min of play" : "Not renewed yet: 0 min"}">${esc(t.name)}</div>`).join("")}
+      </div>`).join("");
+  }
+
+  // ---------- SVG helpers ----------
+  function el(tag, attrs, parent) {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function text(parent, x, y, str, attrs = {}) { const t = el("text", { x, y, ...attrs }, parent); t.textContent = str; return t; }
+  function niceMax(v) {
+    if (v <= 0) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+    return 10 * p;
+  }
+  function tooltip(container) {
+    let t = container.querySelector(".tooltip");
+    if (!t) { t = document.createElement("div"); t.className = "tooltip"; container.appendChild(t); }
+    return {
+      show(html, x, y) {
+        t.innerHTML = html; t.style.display = "block";
+        const w = container.clientWidth;
+        const left = Math.min(Math.max(0, x + 14), w - t.offsetWidth);
+        t.style.left = `${left}px`; t.style.top = `${Math.max(0, y - t.offsetHeight - 10)}px`;
+      },
+      hide() { t.style.display = "none"; },
+    };
+  }
+  function svgPoint(svg, evt) {
+    const pt = svg.createSVGPoint(); pt.x = evt.clientX; pt.y = evt.clientY;
+    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  }
+  function yAxis(svg, m, W, H, yMax, ticks = 4) {
+    for (let i = 0; i <= ticks; i++) {
+      const v = (yMax / ticks) * i;
+      const y = m.t + (H - m.t - m.b) * (1 - v / yMax);
+      el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: "var(--grid)", "stroke-width": 1 }, svg);
+      text(svg, m.l - 8, y + 4, fmt(v), { "text-anchor": "end" });
+    }
+  }
+
+  // ---------- bar chart: total minutes per strategy ----------
+  function renderBar() {
+    const box = $("barChart"); box.innerHTML = "";
+    const agents = [...lastResult.agents].sort((a, b) => b.mean_minutes - a.mean_minutes);
+    const W = 480, rowH = 44, m = { t: 8, r: 64, b: 8, l: 130 };
+    const H = m.t + m.b + rowH * agents.length;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Total playtime per strategy" }, box);
+    const xMax = niceMax(Math.max(...agents.map((a) => a.mean_minutes)));
+    const x = (v) => m.l + (W - m.l - m.r) * (v / xMax);
+    const tip = tooltip(box);
+    agents.forEach((a, i) => {
+      const cy = m.t + rowH * i + rowH / 2;
+      const len = Math.max(0, x(a.mean_minutes) - m.l);
+      text(svg, m.l - 10, cy + 4, a.name, { "text-anchor": "end", class: "lbl" });
+      const r = Math.min(4, len);
+      const h = 22, y0 = cy - h / 2;
+      el("path", { d: `M${m.l},${y0} h${len - r} a${r},${r} 0 0 1 ${r},${r} v${h - 2 * r} a${r},${r} 0 0 1 ${-r},${r} h${-(len - r)} z`, fill: color(a.key) }, svg);
+      text(svg, m.l + len + 8, cy + 4, `${fmt(a.mean_minutes)} min`, { class: "lbl" });
+      const hit = el("rect", { x: 0, y: m.t + rowH * i, width: W, height: rowH, fill: "transparent" }, svg);
+      const range = a.runs > 1 ? `<br><span class="muted">${a.runs} runs, ${fmt(a.min_minutes)} to ${fmt(a.max_minutes)}</span>` : "";
+      hit.addEventListener("mousemove", (e) => {
+        const b = box.getBoundingClientRect();
+        tip.show(`<b>${esc(a.name)}</b><br>${a.mean_minutes.toFixed(1)} min in ${lastResult.days} days${range}`, e.clientX - b.left, e.clientY - b.top);
+      });
+      hit.addEventListener("mouseleave", tip.hide);
+    });
+    el("line", { x1: m.l, x2: m.l, y1: m.t, y2: H - m.b, stroke: "var(--text-secondary)", "stroke-width": 1 }, svg);
+  }
+
+  // ---------- line chart: cumulative minutes by day ----------
+  function renderLines() {
+    const box = $("lineChart"); box.innerHTML = "";
+    const agents = lastResult.agents;
+    const days = lastResult.days;
+    $("lineLegend").innerHTML = agents.map((a) => `<span><span class="swatch" style="background:${color(a.key)}"></span>${esc(a.name)}</span>`).join("");
+    const W = 480, H = 260, m = { t: 10, r: 16, b: 30, l: 48 };
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Cumulative playtime per day for each strategy" }, box);
+    const yMax = niceMax(Math.max(...agents.map((a) => a.cumulative[a.cumulative.length - 1])));
+    const x = (d) => m.l + (W - m.l - m.r) * (days === 1 ? 0.5 : (d - 1) / (days - 1));
+    const y = (v) => m.t + (H - m.t - m.b) * (1 - v / yMax);
+    yAxis(svg, m, W, H, yMax);
+    const step = Math.max(1, Math.ceil(days / 8));
+    for (let d = 1; d <= days; d += step) text(svg, x(d), H - m.b + 18, d, { "text-anchor": "middle" });
+    text(svg, W - m.r, H - 2, "day", { "text-anchor": "end" });
+    agents.forEach((a) => {
+      el("path", { d: a.cumulative.map((v, i) => `${i ? "L" : "M"}${x(i + 1)},${y(v)}`).join(""), fill: "none", stroke: color(a.key), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    });
+    const cross = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--text-secondary)", "stroke-width": 1, visibility: "hidden" }, svg);
+    const dots = agents.map((a) => el("circle", { r: 4.5, fill: color(a.key), stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg));
+    const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+    const tip = tooltip(box);
+    hit.addEventListener("mousemove", (e) => {
+      const p = svgPoint(svg, e);
+      const d = Math.min(days, Math.max(1, Math.round(1 + ((p.x - m.l) / (W - m.l - m.r)) * (days - 1))));
+      cross.setAttribute("x1", x(d)); cross.setAttribute("x2", x(d)); cross.setAttribute("visibility", "visible");
+      const rows = agents.map((a, i) => {
+        const v = a.cumulative[d - 1];
+        dots[i].setAttribute("cx", x(d)); dots[i].setAttribute("cy", y(v)); dots[i].setAttribute("visibility", "visible");
+        return { a, v };
+      }).sort((p, q) => q.v - p.v);
+      const b = box.getBoundingClientRect();
+      tip.show(`<b>Day ${d}</b><br>` + rows.map(({ a, v }) => `<span class="swatch" style="background:${color(a.key)}"></span>${esc(a.name)}: ${fmt(v)} min`).join("<br>"), e.clientX - b.left, e.clientY - b.top);
+    });
+    hit.addEventListener("mouseleave", () => { tip.hide(); cross.setAttribute("visibility", "hidden"); dots.forEach((c) => c.setAttribute("visibility", "hidden")); });
+  }
+
+  // ---------- training curve with the other strategies as reference lines ----------
+  function renderTraining() {
+    const box = $("trainChart"); box.innerHTML = "";
+    const curve = lastResult.training_curve;
+    const refs = lastResult.agents.filter((a) => a.key !== "q_learning");
+    const q = lastResult.agents.find((a) => a.key === "q_learning");
+    $("trainSub").textContent = `Minutes earned in each training episode, averaged over the ${lastResult.q_seeds} runs. While training, the agent explores at random, so its score climbs as it learns. Dashed lines show where the other strategies land. After training, Q-learning scored ${fmt(q.mean_minutes)} min on average.`;
+    const W = 980, H = 280, m = { t: 12, r: 150, b: 30, l: 52 };
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Q-learning training curve compared with the other strategies" }, box);
+    const lastEp = curve[curve.length - 1].episode;
+    const yMax = niceMax(Math.max(...curve.map((c) => c.minutes), ...refs.map((r) => r.mean_minutes)));
+    const x = (ep) => m.l + (W - m.l - m.r) * (lastEp === 1 ? 0.5 : (ep - 1) / (lastEp - 1));
+    const y = (v) => m.t + (H - m.t - m.b) * (1 - v / yMax);
+    yAxis(svg, m, W, H, yMax);
+    for (let i = 0; i <= 5; i++) {
+      const ep = Math.max(1, Math.round((lastEp * i) / 5));
+      text(svg, x(ep), H - m.b + 18, ep.toLocaleString(), { "text-anchor": "middle" });
+    }
+    text(svg, W - m.r, H - 2, "training episode", { "text-anchor": "end" });
+    // reference lines: label positions spread so they never overlap
+    const labelYs = refs.map((r) => ({ r, ly: y(r.mean_minutes) })).sort((a, b) => a.ly - b.ly);
+    for (let i = 1; i < labelYs.length; i++) labelYs[i].ly = Math.max(labelYs[i].ly, labelYs[i - 1].ly + 16);
+    labelYs.forEach(({ r, ly }) => {
+      el("line", { x1: m.l, x2: W - m.r, y1: y(r.mean_minutes), y2: y(r.mean_minutes), stroke: "var(--text-secondary)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+      el("rect", { x: W - m.r + 8, y: ly - 9, width: 10, height: 10, rx: 3, fill: color(r.key) }, svg);
+      text(svg, W - m.r + 22, ly, `${r.name} ${fmt(r.mean_minutes)}`, { class: "lbl" });
+    });
+    el("path", { d: curve.map((c, i) => `${i ? "L" : "M"}${x(c.episode)},${y(c.minutes)}`).join(""), fill: "none", stroke: color("q_learning"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    const end = curve[curve.length - 1];
+    el("circle", { cx: x(end.episode), cy: y(end.minutes), r: 4.5, fill: color("q_learning"), stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+    const dot = el("circle", { r: 4.5, fill: color("q_learning"), stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg);
+    const cross = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--text-secondary)", "stroke-width": 1, visibility: "hidden" }, svg);
+    const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+    const tip = tooltip(box);
+    hit.addEventListener("mousemove", (e) => {
+      const p = svgPoint(svg, e);
+      let best = curve[0];
+      for (const c of curve) if (Math.abs(x(c.episode) - p.x) < Math.abs(x(best.episode) - p.x)) best = c;
+      cross.setAttribute("x1", x(best.episode)); cross.setAttribute("x2", x(best.episode)); cross.setAttribute("visibility", "visible");
+      dot.setAttribute("cx", x(best.episode)); dot.setAttribute("cy", y(best.minutes)); dot.setAttribute("visibility", "visible");
+      const b = box.getBoundingClientRect();
+      tip.show(`<b>Episode ${best.episode.toLocaleString()}</b><br><span class="swatch" style="background:${color("q_learning")}"></span>Q-learning while training: ${fmt(best.minutes)} min`, e.clientX - b.left, e.clientY - b.top);
+    });
+    hit.addEventListener("mouseleave", () => { tip.hide(); cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+  }
+
+  // ---------- wiring ----------
+  $("numToys").addEventListener("change", (e) => setToyCount(Number(e.target.value)));
+  $("resetToys").addEventListener("click", () => { toys = []; setToyCount(exampleToys.length); });
+  $("days").addEventListener("input", updateDays);
+  $("run").addEventListener("click", run);
+
+  fetch("/api/defaults").then((r) => r.json()).then((d) => {
+    limits = d.limits;
+    exampleToys = d.toys;
+    $("numToys").max = limits.max_toys;
+    $("numToys").title = `2 to ${limits.max_toys} toys`;
+    setToyCount(exampleToys.length);
+  });
+})();
+</script>
+</body>
+</html>

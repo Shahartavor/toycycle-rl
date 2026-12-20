@@ -1,6 +1,7 @@
-"""Gymnasium environment for a 28-day toy rotation experiment."""
+"""Gymnasium environment for a toy rotation experiment with any set of toys."""
 
 from itertools import combinations
+from math import ceil
 from operator import index
 
 import gymnasium as gym
@@ -17,36 +18,68 @@ TOYS = (
 )
 
 
+MAX_EPISODE_DAYS = 40
+
+
+def min_episode_days(num_toys):
+    """Fewest days in which every toy can be offered at least once (two per day)."""
+    return max(1, ceil(index(num_toys) / 2))
+
+
+def validate_toys(toys):
+    """Return toys as a tuple of (name, play_minutes, renewal_days) after checking them."""
+    checked = []
+    for item in toys:
+        name, play_minutes, renewal_days = item
+        name = str(name).strip() or f"Toy {len(checked) + 1}"
+        play_minutes = float(play_minutes)
+        renewal_days = index(renewal_days)
+        if play_minutes <= 0:
+            raise ValueError(f"{name}: play minutes must be positive")
+        if renewal_days < 1:
+            raise ValueError(f"{name}: renewal days must be at least 1")
+        if play_minutes.is_integer():
+            play_minutes = int(play_minutes)
+        checked.append((name, play_minutes, renewal_days))
+    if len(checked) < 2:
+        raise ValueError("At least two toys are needed, because two are offered each day")
+    return tuple(checked)
+
+
 class ToyRotationEnv(gym.Env):
     """Present one pair of toys per day and earn their combined playtime.
 
     The observation contains days since each toy's last successful play,
-    in TOYS order, followed by the number of decisions remaining. A zero
+    in toy order, followed by the number of decisions remaining. A zero
     in a toy's position means it has never produced play this episode.
+
+    `toys` is a sequence of (name, play_minutes, renewal_days); it defaults
+    to the five toys in TOYS.
     """
 
-    def __init__(self, episode_days=28):
+    def __init__(self, episode_days=28, toys=TOYS):
         super().__init__()
+        self.toys = validate_toys(toys)
         self.episode_days = index(episode_days)
         if self.episode_days < 1:
             raise ValueError("episode_days must be at least 1 day")
 
         # Each action index identifies one unordered pair of toy indices.
-        self.actions = tuple(combinations(range(len(TOYS)), 2))
+        self.actions = tuple(combinations(range(len(self.toys)), 2))
         self.action_space = spaces.Discrete(len(self.actions))
-        # state has six slots: one elapsed-day counter per toy, plus one for decisions remaining.
+        # state has one elapsed-day counter per toy, plus one for decisions remaining.
         self.observation_space = spaces.Tuple(
-            tuple(spaces.Discrete(self.episode_days + 1) for _ in range(len(TOYS) + 1))
+            tuple(spaces.Discrete(self.episode_days + 1) for _ in range(len(self.toys) + 1))
         )
 
         self._day = 0
-        self._last_play_day = [None] * len(TOYS)
+        self._last_play_day = [None] * len(self.toys)
 
 # reset() starts a new episode 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         self._day = 1
-        self._last_play_day = [None] * len(TOYS)
+        self._last_play_day = [None] * len(self.toys)
         return self._observe(), {}
 
 # step(action) runs one day of the simulation using the toy pair the agent chose
@@ -59,7 +92,7 @@ class ToyRotationEnv(gym.Env):
 
         reward = 0
         for toy in self.actions[int(action)]:
-            _, play_minutes, renewal_days = TOYS[toy]
+            _, play_minutes, renewal_days = self.toys[toy]
             last_play_day = self._last_play_day[toy]
             if last_play_day is None or self._day - last_play_day >= renewal_days:
                 reward += play_minutes # collect the reward for this toy
