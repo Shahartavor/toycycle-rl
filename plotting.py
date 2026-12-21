@@ -520,7 +520,7 @@ def plot_alpha_comparison(
     ax_curve.set_xlabel("Training Episode")
     ax_curve.set_ylabel("Episode Return (play minutes)")
     ax_curve.grid(True, alpha=0.3)
-    ax_curve.legend(loc="lower right", fontsize=8)
+    ax_curve.legend(loc="upper left", fontsize=8, framealpha=0.95)
 
     # Right panel: Final evaluation comparison (epsilon=0) across alphas + baselines.
     labels = [f"α={a:g}" for a in sorted_alphas] + ["Fixed\nRotation", "Random"]
