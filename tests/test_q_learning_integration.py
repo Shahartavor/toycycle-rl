@@ -23,28 +23,30 @@ from q_learning_agent import (
 from toy_env import ToyRotationEnv
 
 
-def test_zero_init_default_gamma_and_state_normalization() -> None:
+def test_zero_init_default_gamma_and_no_default_clock_cap() -> None:
     agent = QLearningAgent()
     assert agent.config.gamma == 1.0
-    assert np.all(agent.get_q_values((0, 0, 0, 0, 0, 28)) == 0.0)
+    assert agent.config.clock_cap is None
+    assert np.all(agent.get_q_values((28, 28, 28, 28, 28, 28)) == 0.0)
     assert agent.visited_states_count == 0
 
-    # ToyRotationEnv uses 0 for "never played yet" and uncapped elapsed days.
-    assert normalize_state((0, 1, 2, 5, 12, 20), clock_cap=4) == (4, 1, 2, 4, 4, 20)
-    assert normalize_state((0, 1, 2, 5, 12, 20), clock_cap=None) == (0, 1, 2, 5, 12, 20)
+    # By default (clock_cap=None), raw counters pass through untouched.
+    assert normalize_state((28, 1, 2, 5, 12, 20)) == (28, 1, 2, 5, 12, 20)
+    # Explicit optional cap still works if requested.
+    assert normalize_state((28, 1, 2, 5, 12, 20), clock_cap=4) == (4, 1, 2, 4, 4, 20)
 
 
 def test_q_update_non_terminal_and_terminal_no_bootstrap() -> None:
     cfg = QLearningConfig(alpha=0.25, gamma=1.0, seed=0)
     agent = QLearningAgent(config=cfg)
 
-    s0 = (0, 0, 0, 0, 0, 2)
-    s1 = (1, 1, 0, 0, 0, 1)
-    s_term = (2, 2, 1, 1, 0, 0)
+    s0 = (2, 2, 2, 2, 2, 2)
+    s1 = (1, 1, 2, 2, 2, 1)
+    s_term = (2, 2, 1, 1, 2, 0)
 
     # Seed known values in s1 and a huge value in s_term to verify terminal handling.
     agent.update(s1, action_id=7, reward=100.0, raw_next_state=s_term, terminated=True, alpha=1.0)
-    agent._q_table[normalize_state(s_term, clock_cap=4)] = np.full(10, 999.0, dtype=np.float64)
+    agent._q_table[s_term] = np.full(10, 999.0, dtype=np.float64)
 
     # Non-terminal update: Q(s0, 0) <- 0 + 0.25 * (18 + 1.0 * 100 - 0) = 29.5
     q_non_term = agent.update(s0, action_id=0, reward=18.0, raw_next_state=s1, terminated=False)
@@ -82,20 +84,25 @@ def test_seeded_tie_breaking_and_no_q_updates_during_evaluation() -> None:
 
 def test_zero_minute_inference_matches_toy_env_transitions() -> None:
     env = ToyRotationEnv(episode_days=10)
-    env.reset(seed=0)
+    init_obs, _ = env.reset(seed=0)
+    assert init_obs == (10, 10, 10, 10, 10, 10)
+
     # Day 1: action 0 -> (0, 1) (Puzzle 3d + Piano 2d), both play -> 0 zeros.
     next_obs, reward, _, _, info = env.step(0)
     assert reward == 18
+    assert next_obs == (1, 1, 10, 10, 10, 9)
     assert infer_zero_minute_selections((0, 1), next_obs, info) == 0
 
     # Day 2: repeat action 0 -> both on cooldown -> 0 reward -> 2 zeros.
     next_obs2, reward2, _, _, info2 = env.step(0)
     assert reward2 == 0
+    assert next_obs2 == (2, 2, 10, 10, 10, 8)
     assert infer_zero_minute_selections((0, 1), next_obs2, info2) == 2
 
     # Day 3: repeat action 0 -> Piano (2d) plays (10), Puzzle (3d) still on cooldown (0) -> 1 zero.
     next_obs3, reward3, _, _, info3 = env.step(0)
     assert reward3 == 10
+    assert next_obs3 == (3, 1, 10, 10, 10, 7)
     assert infer_zero_minute_selections((0, 1), next_obs3, info3) == 1
 
 
@@ -122,6 +129,7 @@ def test_reproducibility_and_save_load_round_trip(tmp_path: Path) -> None:
     assert loaded.config == cfg
     assert loaded.episodes_trained == 30
     assert metadata["state_definition"]["episode_days"] == 28
+    assert metadata["state_definition"]["clock_cap"] is None
     assert len(metadata["action_mapping"]) == 10
 
     env = ToyRotationEnv(episode_days=28)
@@ -158,6 +166,10 @@ def test_budget_comparison_smoke_with_existing_baselines(tmp_path: Path) -> None
         random_episodes=10,
         output_dir=tmp_path / "budgets",
     )
+
+    assert report["clock_cap"] is None
+    assert report["theoretical_optimum"]["exact"] is True
+    assert report["theoretical_optimum"]["minutes"] == 230.0
 
     for b in ("15", "30"):
         plot_path = Path(report["plots"]["per_budget"][b])

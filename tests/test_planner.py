@@ -1,30 +1,56 @@
-"""Tests for custom toy lists, the generalized baselines, the planner and the web API."""
+"""Tests for custom toy lists, generalized baselines, theoretical optimum, planner and web API."""
 
 from __future__ import annotations
 
 import pytest
 
 from app import app
-from baseline_agents import FIXED_ROTATION, FixedRotationAgent, GreedyAgent, ring_rotation
+from baseline_agents import FIXED_ROTATION, FixedRotationAgent, ring_rotation
 from main import run_episode
-from planner import max_episodes_for, plan_rotation
+from planner import compute_fully_informed_optimum, max_episodes_for, plan_rotation
 from toy_env import TOYS, ToyRotationEnv, min_episode_days
 
 MANY_TOYS = [(f"Toy {i}", 4 + i % 9, 1 + i % 4) for i in range(22)]
 
 
-def test_default_env_is_unchanged() -> None:
+def test_default_env_is_unchanged_and_starts_at_episode_days() -> None:
     env = ToyRotationEnv()
     assert env.toys == TOYS
     assert env.action_space.n == 10
     assert ring_rotation(5) == FIXED_ROTATION
+    state, _ = env.reset()
+    assert state == (28, 28, 28, 28, 28, 28)
 
 
 def test_custom_toys_change_action_and_observation_spaces() -> None:
     env = ToyRotationEnv(episode_days=12, toys=MANY_TOYS)
     assert env.action_space.n == 22 * 21 // 2
     state, _ = env.reset()
-    assert len(state) == 23 and state[-1] == 12
+    assert len(state) == 23
+    assert state == tuple([12] * 23)
+
+
+def test_toy_with_renewal_longer_than_episode_still_starts_ready_once() -> None:
+    # Default Teddy Bear has renewal_days=4, while min_episode_days(5)=3.
+    env = ToyRotationEnv(episode_days=3)
+    state, _ = env.reset()
+    assert state == (3, 3, 3, 3, 3, 3)
+
+    # Day 1: pick (1, 2) -> Piano (10, 2d) + Teddy (12, 4d) -> both ready (22).
+    action_1_2 = env.actions.index((1, 2))
+    s1, r1, term1, _, _ = env.step(action_1_2)
+    assert r1 == 22 and not term1
+    assert s1 == (3, 1, 1, 3, 3, 2)
+
+    # Day 2: pick (1, 2) again -> both cooling down -> 0.
+    s2, r2, term2, _, _ = env.step(action_1_2)
+    assert r2 == 0 and not term2
+    assert s2 == (3, 2, 2, 3, 3, 1)
+
+    # Day 3: pick (1, 2) again -> Piano (2d) plays (10), Teddy (4d) still cooling down (0).
+    s3, r3, term3, _, _ = env.step(action_1_2)
+    assert r3 == 10 and term3
+    assert s3 == (3, 1, 3, 3, 3, 0)
 
 
 @pytest.mark.parametrize(
@@ -48,21 +74,28 @@ def test_fixed_rotation_with_two_toys() -> None:
     assert run_episode(env, FixedRotationAgent(env)) == 32
 
 
-def test_greedy_prefers_ready_high_value_toys() -> None:
-    toys = [("Low", 1, 1), ("High", 10, 3), ("Mid", 5, 1)]
-    env = ToyRotationEnv(episode_days=3, toys=toys)
-    agent = GreedyAgent(env)
-    state, _ = env.reset()
-    assert env.actions[agent.select_action(state)] == (1, 2)
-    state, *_ = env.step(agent.select_action(state))
-    # High is renewing, so Mid and Low are the ready ones.
-    assert env.actions[agent.select_action(state)] == (0, 2)
+def test_fully_informed_optimum_exact_dp_and_large_upper_bound() -> None:
+    opt_3 = compute_fully_informed_optimum(TOYS, 3)
+    assert opt_3["exact"] is True
+    assert opt_3["minutes"] == 54.0
+
+    opt_28 = compute_fully_informed_optimum(TOYS, 28)
+    assert opt_28["exact"] is True
+    assert opt_28["minutes"] == 455.0
+
+    opt_many = compute_fully_informed_optimum(MANY_TOYS, 15)
+    assert opt_many["exact"] is False
+    assert opt_many["minutes"] > 0
 
 
-def test_plan_rotation_with_many_toys() -> None:
+def test_plan_rotation_with_many_toys_excludes_greedy_and_includes_optimum() -> None:
     result = plan_rotation(MANY_TOYS, days=15, episodes=30, seeds=(0, 1))
     keys = [a["key"] for a in result["agents"]]
-    assert keys == ["q_learning", "greedy", "fixed", "random"]
+    assert keys == ["q_learning", "fixed", "random"]
+    assert "theoretical_optimum" in result
+    assert result["theoretical_optimum"]["minutes"] >= max(
+        a["mean_minutes"] for a in result["agents"]
+    )
     best = next(a for a in result["agents"] if a["key"] == result["best"])
     assert best["mean_minutes"] == max(a["mean_minutes"] for a in result["agents"])
     for agent in result["agents"]:
@@ -97,7 +130,9 @@ def test_web_api_plan_and_errors() -> None:
 
     ok = client.post("/api/plan", json={"toys": defaults["toys"], "days": 6, "episodes": 20})
     assert ok.status_code == 200
-    assert ok.get_json()["best"] in {"q_learning", "greedy", "fixed", "random"}
+    payload = ok.get_json()
+    assert payload["best"] in {"q_learning", "fixed", "random"}
+    assert payload["theoretical_optimum"]["exact"] is True
 
     bad = client.post("/api/plan", json={"toys": defaults["toys"], "days": 1, "episodes": 20})
     assert bad.status_code == 400 and "days" in bad.get_json()["error"]

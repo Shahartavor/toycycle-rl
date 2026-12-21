@@ -18,9 +18,9 @@
     --accent-ink: #ffffff;
     --critical: #dc3c3d;
     --series-q_learning: #257de0;
-    --series-greedy: #f47230;
     --series-fixed: #00b894;
     --series-random: #f2a600;
+    --series-optimum: #64748b;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -34,9 +34,9 @@
       --text-secondary: #9c9c9c;
       --accent: #338ced;
       --series-q_learning: #338ced;
-      --series-greedy: #e76624;
       --series-fixed: #00a888;
       --series-random: #d28e05;
+      --series-optimum: #94a3b8;
     }
   }
   * { box-sizing: border-box; }
@@ -179,6 +179,19 @@ object-position: center;
         </div>
       </div>
       <p class="sub" id="bestDesc" style="margin-top:10px"></p>
+      <div id="optimumBox" style="margin-top:14px; padding:12px 14px; border-radius:10px; border:1px dashed var(--border); background:var(--surface-2);">
+        <div style="display:flex; flex-wrap:wrap; gap:16px; align-items:baseline; justify-content:space-between;">
+          <div>
+            <span class="swatch" style="background:var(--series-optimum)"></span>
+            <strong id="optimumLabel"></strong>
+          </div>
+          <div style="font-variant-numeric:tabular-nums;">
+            <strong id="optimumMinutes"></strong>
+            <span class="muted" id="optimumShare"></span>
+          </div>
+        </div>
+        <p class="hint" id="optimumDesc" style="margin:6px 0 0;"></p>
+      </div>
     </section>
 
     <section class="card">
@@ -331,7 +344,13 @@ object-position: center;
     $("bestMinutes").textContent = `${fmt(best.mean_minutes)} min`;
     $("bestPerDay").textContent = `${(best.mean_minutes / d.days).toFixed(1)} min`;
     $("bestDesc").textContent = best.description;
-    $("compareSub").textContent = `${d.toys.length} toys over ${d.days} days. Q-learning trained on ${d.episodes.toLocaleString()} episodes, ${d.q_seeds} separate runs (its bar shows the average, its rotation the best run). Random is the average of ${d.agents.find((a) => a.key === "random").runs} runs.`;
+    const opt = d.theoretical_optimum;
+    $("optimumLabel").textContent = opt.label;
+    $("optimumMinutes").textContent = `${fmt(opt.minutes)} min (${opt.per_day.toFixed(1)} min/day)`;
+    const pct = opt.minutes > 0 ? ((100 * best.mean_minutes) / opt.minutes).toFixed(1) : "0.0";
+    $("optimumShare").textContent = ` · ${best.name} reached ${pct}% of this ceiling`;
+    $("optimumDesc").textContent = opt.description;
+    $("compareSub").textContent = `${d.toys.length} toys over ${d.days} days. All competing agents are blind to hidden toy parameters. Q-learning trained on ${d.episodes.toLocaleString()} episodes, ${d.q_seeds} separate runs (its bar shows the average, its rotation the best run). Random is the average of ${d.agents.find((a) => a.key === "random").runs} runs.`;
     renderTabs();
     renderCalendar();
     renderBar();
@@ -475,12 +494,17 @@ object-position: center;
     const box = $("trainChart"); box.innerHTML = "";
     const curve = lastResult.training_curve;
     const refs = lastResult.agents.filter((a) => a.key !== "q_learning");
+    const opt = lastResult.theoretical_optimum;
+    const allRefs = [
+      ...refs.map((r) => ({ key: r.key, name: r.name, minutes: r.mean_minutes, dash: "6 4" })),
+      { key: "optimum", name: opt.exact ? "Optimum (oracle)" : "Upper bound", minutes: opt.minutes, dash: "2 4" },
+    ];
     const q = lastResult.agents.find((a) => a.key === "q_learning");
-    $("trainSub").textContent = `Minutes earned in each training episode, averaged over the ${lastResult.q_seeds} runs. While training, the agent explores at random, so its score climbs as it learns. Dashed lines show where the other strategies land. After training, Q-learning scored ${fmt(q.mean_minutes)} min on average.`;
-    const W = 980, H = 280, m = { t: 12, r: 150, b: 30, l: 52 };
+    $("trainSub").textContent = `Minutes earned in each training episode, averaged over the ${lastResult.q_seeds} runs. While training, the agent explores at random, so its score climbs as it learns. Dashed lines show the baselines and the fully-informed theoretical ceiling. After training, Q-learning scored ${fmt(q.mean_minutes)} min on average.`;
+    const W = 980, H = 280, m = { t: 12, r: 175, b: 30, l: 52 };
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Q-learning training curve compared with the other strategies" }, box);
     const lastEp = curve[curve.length - 1].episode;
-    const yMax = niceMax(Math.max(...curve.map((c) => c.minutes), ...refs.map((r) => r.mean_minutes)));
+    const yMax = niceMax(Math.max(...curve.map((c) => c.minutes), ...allRefs.map((r) => r.minutes)));
     const x = (ep) => m.l + (W - m.l - m.r) * (lastEp === 1 ? 0.5 : (ep - 1) / (lastEp - 1));
     const y = (v) => m.t + (H - m.t - m.b) * (1 - v / yMax);
     yAxis(svg, m, W, H, yMax);
@@ -490,12 +514,12 @@ object-position: center;
     }
     text(svg, W - m.r, H - 2, "training episode", { "text-anchor": "end" });
     // reference lines: label positions spread so they never overlap
-    const labelYs = refs.map((r) => ({ r, ly: y(r.mean_minutes) })).sort((a, b) => a.ly - b.ly);
+    const labelYs = allRefs.map((r) => ({ r, ly: y(r.minutes) })).sort((a, b) => a.ly - b.ly);
     for (let i = 1; i < labelYs.length; i++) labelYs[i].ly = Math.max(labelYs[i].ly, labelYs[i - 1].ly + 16);
     labelYs.forEach(({ r, ly }) => {
-      el("line", { x1: m.l, x2: W - m.r, y1: y(r.mean_minutes), y2: y(r.mean_minutes), stroke: "var(--text-secondary)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+      el("line", { x1: m.l, x2: W - m.r, y1: y(r.minutes), y2: y(r.minutes), stroke: "var(--text-secondary)", "stroke-width": 1.5, "stroke-dasharray": r.dash }, svg);
       el("rect", { x: W - m.r + 8, y: ly - 9, width: 10, height: 10, rx: 3, fill: color(r.key) }, svg);
-      text(svg, W - m.r + 22, ly, `${r.name} ${fmt(r.mean_minutes)}`, { class: "lbl" });
+      text(svg, W - m.r + 22, ly, `${r.name} ${fmt(r.minutes)}`, { class: "lbl" });
     });
     el("path", { d: curve.map((c, i) => `${i ? "L" : "M"}${x(c.episode)},${y(c.minutes)}`).join(""), fill: "none", stroke: color("q_learning"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
     const end = curve[curve.length - 1];

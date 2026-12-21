@@ -28,21 +28,17 @@ def default_action_mapping(num_toys: int = 5) -> dict[str, list[int]]:
     }
 
 
-def normalize_state(raw_obs: State, clock_cap: int | None = 4) -> State:
-    """Normalize an observation tuple for compact tabular Q-learning.
+def normalize_state(raw_obs: State, clock_cap: int | None = None) -> State:
+    """Return the integer observation tuple used as a Q-table key.
 
-    In ToyRotationEnv, a toy counter of 0 means "never played yet this episode"
-    (i.e., ready) and counters grow uncapped up to episode_days. When
-    `clock_cap` is set (default 4, matching the shared 4-day upper bound),
-    never-played (0) and >= clock_cap are mapped to `clock_cap`, keeping the
-    state Markov-sufficient while avoiding redundant states.
+    By default (`clock_cap=None`), the raw observation from ToyRotationEnv is
+    used directly so the agent assumes no hidden upper bound on renewal days.
+    If an explicit `clock_cap` is provided, counters are capped at `clock_cap`.
     """
     obs = tuple(int(x) for x in raw_obs)
     if clock_cap is None:
         return obs
-    counters = tuple(
-        clock_cap if (c == 0 or c >= clock_cap) else c for c in obs[:-1]
-    )
+    counters = tuple(min(c, clock_cap) for c in obs[:-1])
     return (*counters, obs[-1])
 
 
@@ -85,7 +81,7 @@ class QLearningConfig:
     epsilon_end: float = 0.05
     epsilon_schedule: EpsilonSchedule = "linear"
     epsilon_decay: float = 0.995
-    clock_cap: int | None = 4
+    clock_cap: int | None = None
     seed: int = 0
 
     def __post_init__(self) -> None:

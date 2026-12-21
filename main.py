@@ -4,8 +4,9 @@ from argparse import ArgumentParser
 from statistics import mean
 
 from baseline_agents import FixedRotationAgent, RandomAgent
+from planner import compute_fully_informed_optimum
 from q_learning_agent import QLearningConfig, train_q_learning
-from toy_env import ToyRotationEnv
+from toy_env import TOYS, ToyRotationEnv
 
 
 def run_episode(env, agent):
@@ -89,6 +90,12 @@ def main(argv=None):
             f"{mean(q_scores):.2f} minutes on average "
             f"(min={min(q_scores)}, max={max(q_scores)})"
         )
+
+    opt = compute_fully_informed_optimum(TOYS, env.episode_days)
+    print(
+        f"Reference only — {opt['label']} (fully informed): "
+        f"{opt['minutes']:g} minutes"
+    )
 
 
 if __name__ == "__main__":

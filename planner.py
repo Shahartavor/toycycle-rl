@@ -2,21 +2,23 @@
 
 This is the engine behind the web app (app.py). Given the parent's toys,
 the number of days and the number of Q-learning training episodes, it runs
-the Fixed rotation, Random, Greedy and Tabular Q-learning agents on the same
-ToyRotationEnv and returns the best day-by-day rotation plus the data the
-comparison charts need.
+Tabular Q-learning, Fixed rotation, and Random on the same ToyRotationEnv
+(none of which inspect the hidden toy settings) and separately reports the
+theoretical optimum achievable by a fully-informed oracle algorithm.
 """
 
 from __future__ import annotations
 
 import time
-from math import comb
+from functools import lru_cache
+from itertools import combinations
+from math import comb, prod
 from statistics import mean
 from typing import Any, Sequence
 
 import numpy as np
 
-from baseline_agents import FixedRotationAgent, GreedyAgent, RandomAgent
+from baseline_agents import FixedRotationAgent, RandomAgent
 from q_learning_agent import QLearningConfig, infer_toy_played_flags, train_q_learning
 from toy_env import MAX_EPISODE_DAYS, TOYS, ToyRotationEnv, min_episode_days, validate_toys
 
@@ -29,15 +31,13 @@ CURVE_POINTS = 200
 # every state it visits, and with many toys almost every visited state is new.
 Q_TABLE_BYTES_PER_ENTRY = 16
 Q_MEMORY_BUDGET_BYTES = 800_000_000
+# Maximum DP state-action transitions allowed for exact fully-informed optimum.
+MAX_DP_WORK = 2_000_000
 
 AGENT_INFO = {
     "q_learning": (
         "Tabular Q-learning",
-        "Learns from trial and error over the training episodes, without being told the toy settings.",
-    ),
-    "greedy": (
-        "Greedy",
-        "Each day offers the two toys worth the most play right now, using the settings you entered.",
+        "Learns from trial and error over the training episodes, without knowing any toy settings or renewal cap.",
     ),
     "fixed": (
         "Fixed rotation",
@@ -70,6 +70,89 @@ def max_episodes_for(num_toys: int, days: int) -> int:
     """Largest episode count whose worst-case Q-table fits the memory budget."""
     per_episode = days * comb(num_toys, 2) * Q_TABLE_BYTES_PER_ENTRY
     return max(1, min(MAX_EPISODES, Q_MEMORY_BUDGET_BYTES // per_episode))
+
+
+def compute_fully_informed_optimum(
+    toys: Sequence[tuple[str, int | float, int]],
+    days: int,
+) -> dict[str, Any]:
+    """Compute the theoretical optimum for a fully-informed oracle algorithm.
+
+    Uses exact Dynamic Programming (backward induction) whenever the state space
+    is tractable. For large toy sets where exact DP suffers from exponential
+    state-space explosion, falls back to a mathematically valid upper bound
+    computed from maximum per-toy play frequency over `days`.
+    """
+    toy_tuples = validate_toys(toys)
+    days = int(days)
+    num_toys = len(toy_tuples)
+    play_mins = tuple(float(m) for _, m, _ in toy_tuples)
+    renewals = tuple(int(r) for _, _, r in toy_tuples)
+    num_actions = comb(num_toys, 2)
+
+    state_space_per_day = prod(renewals)
+    estimated_work = state_space_per_day * days * num_actions
+
+    if num_toys <= 10 and estimated_work <= MAX_DP_WORK:
+        actions = tuple(combinations(range(num_toys), 2))
+
+        @lru_cache(maxsize=None)
+        def dp(counters: tuple[int, ...], rem: int) -> float:
+            if rem == 0:
+                return 0.0
+            best = 0.0
+            for a, b in actions:
+                reward = 0.0
+                next_c = []
+                for i in range(num_toys):
+                    ci = counters[i]
+                    ri = renewals[i]
+                    if i == a or i == b:
+                        if ci >= ri:
+                            reward += play_mins[i]
+                            next_c.append(1)
+                        else:
+                            next_c.append(ri if ci + 1 >= ri else ci + 1)
+                    else:
+                        next_c.append(ri if ci + 1 >= ri else ci + 1)
+                val = reward + dp(tuple(next_c), rem - 1)
+                if val > best:
+                    best = val
+            return best
+
+        optimal_minutes = float(dp(renewals, days))
+        return {
+            "minutes": optimal_minutes,
+            "per_day": round(optimal_minutes / days, 2),
+            "exact": True,
+            "label": "Theoretical Optimum (Exact DP)",
+            "description": (
+                "Exact maximum playtime achievable by a fully-informed algorithm "
+                "(Dynamic Programming) that knows all hidden toy durations and "
+                "renewal periods in advance. Shown as a reference ceiling only, "
+                "not a competing blind agent."
+            ),
+        }
+
+    # Exact DP is intractable for large toy counts; compute a guaranteed upper bound.
+    # Each toy i can play at most 1 + (days - 1) // renewal_i times, and total plays <= 2 * days.
+    slots: list[float] = []
+    for mins, renewal in zip(play_mins, renewals):
+        max_plays = 1 + (days - 1) // renewal
+        slots.extend([mins] * max_plays)
+    slots.sort(reverse=True)
+    upper_bound = float(sum(slots[: 2 * days]))
+    return {
+        "minutes": upper_bound,
+        "per_day": round(upper_bound / days, 2),
+        "exact": False,
+        "label": "Theoretical Upper Bound (Fully Informed)",
+        "description": (
+            f"Guaranteed mathematical upper bound for a fully-informed algorithm "
+            f"(exact Dynamic Programming is computationally intractable for {num_toys} toys "
+            f"due to exponential state-space growth). Shown as a reference ceiling only."
+        ),
+    }
 
 
 def _run_traced(env: ToyRotationEnv, agent: Any) -> tuple[float, list[dict[str, Any]]]:
@@ -115,8 +198,12 @@ def _downsample(values: Sequence[float], points: int = CURVE_POINTS) -> list[dic
     ]
 
 
-def _agent_result(key: str, scores: Sequence[float], days: list[dict[str, Any]],
-                  cumulative: Sequence[float]) -> dict[str, Any]:
+def _agent_result(
+    key: str,
+    scores: Sequence[float],
+    days: list[dict[str, Any]],
+    cumulative: Sequence[float],
+) -> dict[str, Any]:
     name, description = AGENT_INFO[key]
     return {
         "key": key,
@@ -138,7 +225,7 @@ def plan_rotation(
     *,
     seeds: Sequence[int] = Q_SEEDS,
 ) -> dict[str, Any]:
-    """Run every agent on the parent's toys and return the comparison.
+    """Run every blind agent on the parent's toys and report the theoretical optimum separately.
 
     `toys` holds (name, play_minutes, renewal_days) tuples or dicts with the
     keys name, minutes and renewal_days. Raises ValueError for bad input.
@@ -174,13 +261,10 @@ def plan_rotation(
     env = make_env()
     results: list[dict[str, Any]] = []
 
-    # Q-learning: one training run per seed, evaluated greedily (epsilon = 0).
-    # The clock cap equals the longest renewal, which keeps the capped state
-    # Markov for these toys.
-    clock_cap = max(renewal for _, _, renewal in toy_tuples)
+    # Q-learning: trained with clock_cap=None (no hidden renewal upper bound).
     q_scores, q_best, histories = [], None, []
     for seed in seeds:
-        cfg = QLearningConfig(episodes=episodes, seed=int(seed), clock_cap=clock_cap)
+        cfg = QLearningConfig(episodes=episodes, seed=int(seed), clock_cap=None)
         trained = train_q_learning(make_env, config=cfg)
         histories.append([h.episode_return for h in trained.history])
         score, trace = _run_traced(env, trained.agent.as_greedy_policy(tie_break_seed=42))
@@ -192,9 +276,10 @@ def plan_rotation(
         _agent_result("q_learning", q_scores, q_best[1], [d["cumulative"] for d in q_best[1]])
     )
 
-    for key, agent in (("greedy", GreedyAgent(env)), ("fixed", FixedRotationAgent(env))):
-        score, trace = _run_traced(env, agent)
-        results.append(_agent_result(key, [score], trace, [d["cumulative"] for d in trace]))
+    fixed_score, fixed_trace = _run_traced(env, FixedRotationAgent(env))
+    results.append(
+        _agent_result("fixed", [fixed_score], fixed_trace, [d["cumulative"] for d in fixed_trace])
+    )
 
     random_agent = RandomAgent(env, seed=42)
     random_runs = [_run_traced(env, random_agent) for _ in range(RANDOM_EVAL_EPISODES)]
@@ -207,6 +292,7 @@ def plan_rotation(
 
     best = max(results, key=lambda r: r["mean_minutes"])
     training_curve = _downsample(np.mean(histories, axis=0))
+    theoretical_optimum = compute_fully_informed_optimum(toy_tuples, days)
 
     return {
         "toys": [
@@ -217,6 +303,7 @@ def plan_rotation(
         "q_seeds": len(seeds),
         "agents": results,
         "best": best["key"],
+        "theoretical_optimum": theoretical_optimum,
         "training_curve": training_curve,
         "seconds": round(time.perf_counter() - started, 2),
     }

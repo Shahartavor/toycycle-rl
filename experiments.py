@@ -26,6 +26,7 @@ from plotting import (
     plot_rl_vs_baselines,
     plot_training_returns,
 )
+from planner import compute_fully_informed_optimum
 from q_learning_agent import (
     EpsilonSchedule,
     QLearningAgent,
@@ -33,7 +34,7 @@ from q_learning_agent import (
     TrainingResult,
     train_q_learning,
 )
-from toy_env import ToyRotationEnv
+from toy_env import TOYS, ToyRotationEnv
 
 
 def make_toy_env(episode_days: int = 28) -> ToyRotationEnv:
@@ -147,7 +148,7 @@ def run_training(
     epsilon_end: float = 0.05,
     epsilon_schedule: EpsilonSchedule = "linear",
     epsilon_decay: float = 0.995,
-    clock_cap: int | None = 4,
+    clock_cap: int | None = None,
     output_dir: str | Path = "outputs/train",
     moving_avg_window: int = 50,
 ) -> dict[int, TrainingResult]:
@@ -232,7 +233,7 @@ def run_episode_budget_comparison(
     epsilon_end: float = 0.05,
     epsilon_schedule: EpsilonSchedule = "linear",
     epsilon_decay: float = 0.995,
-    clock_cap: int | None = 4,
+    clock_cap: int | None = None,
     moving_avg_window: int = 50,
     random_episodes: int = 100,
     eval_seed: int = 42,
@@ -246,6 +247,8 @@ def run_episode_budget_comparison(
     out_path = Path(output_dir)
     plots_dir = out_path / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)
+
+    theoretical_optimum = compute_fully_informed_optimum(TOYS, episode_days)
 
     baseline_summaries = evaluate_baselines(
         env_factory,
@@ -300,6 +303,7 @@ def run_episode_budget_comparison(
             episodes=budget_int,
             episode_days=episode_days,
             window=moving_avg_window,
+            theoretical_optimum=theoretical_optimum,
         )
         plot_paths[budget_int] = str(plot_file)
 
@@ -336,6 +340,7 @@ def run_episode_budget_comparison(
         fixed_eval_summary=fixed_summary,
         output_path=plots_dir / "rl_vs_baselines_all_budgets.png",
         episode_days=episode_days,
+        theoretical_optimum=theoretical_optimum,
     )
 
     export_summary_csv(summary_rows, out_path / "budget_comparison_summary.csv")
@@ -344,6 +349,7 @@ def run_episode_budget_comparison(
         "episode_budgets": [int(b) for b in episode_budgets],
         "seeds": [int(s) for s in seeds],
         "clock_cap": clock_cap,
+        "theoretical_optimum": theoretical_optimum,
         "comparison_notes": [
             "Trained Q-learning agents carry prior training experience from training episodes.",
             "FixedRotationAgent and RandomAgent have no prior training.",
@@ -377,8 +383,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--clock-cap",
         type=int,
-        default=4,
-        help="Cap toy elapsed-day counters in the agent's Q-table state (0 disables capping).",
+        default=0,
+        help="Optional manual cap on toy elapsed-day counters (0 = uncapped, default).",
     )
     parser.add_argument("--window", type=int, default=50)
     parser.add_argument("--random-episodes", type=int, default=100)
@@ -410,6 +416,11 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     print(f"=== ToyCycle RL Comparison ({args.episode_days} days) ===")
     print(f"Outputs saved under: {args.output_dir}")
+    opt = report["theoretical_optimum"]
+    print(
+        f"Reference Ceiling — {opt['label']}: "
+        f"{opt['minutes']:g} minutes ({opt['per_day']:.2f} min/day, fully informed)"
+    )
     for row in report["summary"]:
         print(
             f"  - {row['policy']}: "

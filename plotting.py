@@ -153,6 +153,7 @@ def plot_rl_vs_baselines(
     episodes: int,
     episode_days: int = 28,
     window: int = 50,
+    theoretical_optimum: Mapping[str, Any] | None = None,
 ) -> Path:
     """Plot Q-learning vs RandomAgent and FixedRotationAgent for a given episode budget.
 
@@ -235,6 +236,21 @@ def plot_rl_vs_baselines(
         linewidth=2.0,
         label=f"Random ({rand_mean:.1f} ± {rand_std:.1f} min)",
     )
+    if theoretical_optimum is not None:
+        opt_val = float(theoretical_optimum["minutes"])
+        opt_lbl = (
+            f"Fully-Informed Optimum ({opt_val:.0f} min)"
+            if theoretical_optimum.get("exact", True)
+            else f"Fully-Informed Upper Bound ({opt_val:.0f} min)"
+        )
+        ax_curve.axhline(
+            opt_val,
+            color="#475569",
+            linestyle="-.",
+            linewidth=1.6,
+            alpha=0.85,
+            label=opt_lbl,
+        )
     ax_curve.set_title(f"Training Curve ({episodes:,} Episodes)")
     ax_curve.set_xlabel("Training Episode")
     ax_curve.set_ylabel("Episode Return (play minutes)")
@@ -265,6 +281,26 @@ def plot_rl_vs_baselines(
     )
 
     y_top = max(m + s for m, s in zip(means, stds))
+    if theoretical_optimum is not None:
+        opt_val = float(theoretical_optimum["minutes"])
+        y_top = max(y_top, opt_val)
+        ax_bar.axhline(
+            opt_val,
+            color="#475569",
+            linestyle="-.",
+            linewidth=1.5,
+            alpha=0.85,
+        )
+        ax_bar.text(
+            len(labels) - 0.52,
+            opt_val + y_top * 0.015,
+            f"Oracle opt: {opt_val:.0f}",
+            ha="right",
+            va="bottom",
+            fontsize=8,
+            color="#475569",
+            fontweight="bold",
+        )
     ax_bar.set_ylim(0, y_top * 1.24)
     ax_bar.set_xticks(x_pos)
     ax_bar.set_xticklabels(labels, fontsize=9)
@@ -302,6 +338,7 @@ def plot_episode_budget_comparison(
     output_path: str | Path,
     *,
     episode_days: int = 28,
+    theoretical_optimum: Mapping[str, Any] | None = None,
 ) -> Path:
     """Plot a side-by-side summary comparing RL across episode budgets vs baselines."""
     if not budget_summaries:
@@ -339,6 +376,18 @@ def plot_episode_budget_comparison(
         x_pos, means, yerr=stds, capsize=5, color=colors, alpha=0.9, width=0.6, edgecolor="#1e293b"
     )
     y_top_m = max(m + s for m, s in zip(means, stds))
+    if theoretical_optimum is not None:
+        opt_val = float(theoretical_optimum["minutes"])
+        y_top_m = max(y_top_m, opt_val)
+        ax_mins.axhline(
+            opt_val,
+            color="#475569",
+            linestyle="-.",
+            linewidth=1.5,
+            alpha=0.85,
+            label=f"Fully-Informed Optimum ({opt_val:.0f} min)",
+        )
+        ax_mins.legend(loc="lower left", fontsize=8)
     ax_mins.set_ylim(0, y_top_m * 1.18)
     ax_mins.set_xticks(x_pos)
     ax_mins.set_xticklabels(labels, fontsize=8.5)
