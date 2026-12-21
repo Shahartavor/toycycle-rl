@@ -15,7 +15,7 @@ Can tabular Q-learning achieve more simulated playtime over X days than a fixed 
 - Each toy has a **name**, a **playtime** (minutes of play when ready) and **renewal days**
   (days before it feels new again; minimum 1 day).
 - Every day the agent offers **two toys**. A toy earns its playtime only if its elapsed-day counter has reached its renewal period (or it has not yet been played this episode); otherwise it earns 0 minutes that day.
-- **State representation (no hidden upper bound):** `(c_0, ..., c_{n-1}, decisions_remaining)`. Every toy counter starts at `episode_days` (never played yet, ready on first play), resets to `0` after positive play and increments by `1` each day (capped only at `episode_days`, which is known in advance). Zero-minute play does not reset the counter.
+- **State representation (no hidden upper bound):** `(c_0, ..., c_{n-1}, decisions_remaining)`. A value of `0` in a toy's position means it has never produced play this episode (ready); after positive play its counter becomes `1` on the next day and increments by `1` each day without a hidden renewal cap. Zero-minute play does not reset the counter.
 - An episode is X days. The total minutes over the episode is the score.
 - With *n* toys there are *n·(n−1)/2* possible pairs (10 for 5 toys, 190 for 20 toys, 435 for 30 toys).
 
@@ -60,7 +60,7 @@ episodes is capped for large inputs, and the site shows the cap (for example 2,8
 30 toys over 40 days, and 7,215 for 22 toys over 30 days). The absolute maximum is 10,000 episodes.
 
 ### Project structure
-- `toy_env.py`: Gymnasium `ToyRotationEnv` simulator (28-day default episode, counters initialized to `episode_days`, custom toy lists via `toys=[(name, playtime, renewal_days), ...]`).
+- `toy_env.py`: Gymnasium `ToyRotationEnv` simulator (28-day default episode, custom toy lists via `toys=[(name, playtime, renewal_days), ...]`).
 - `baseline_agents.py`: `RandomAgent` and `FixedRotationAgent` (ring rotation for any number of toys).
 - `q_learning_agent.py`: Tabular Q-learning agent implemented from scratch with NumPy (`gamma=1.0`, zero init, no hidden renewal cap, epsilon-greedy with seeded tie-breaking, non-bootstrapping terminal update, `.npz` save/load, read-only `GreedyQPolicy` for evaluation).
 - `planner.py`: Runs the blind agents on a parent's toys, computes the separate fully-informed theoretical optimum, and returns the comparison and training curve.

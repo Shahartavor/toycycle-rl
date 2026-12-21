@@ -50,9 +50,8 @@ class ToyRotationEnv(gym.Env):
     """Present one pair of toys per day and earn their combined playtime.
 
     The observation contains days since each toy's last successful play,
-    in toy order, followed by the number of decisions remaining. A value of
-    `episode_days` in a toy's position means it has never produced play this
-    episode (or has waited the full episode length).
+    in toy order, followed by the number of decisions remaining. A zero
+    in a toy's position means it has never produced play this episode.
 
     `toys` is a sequence of (name, play_minutes, renewal_days); it defaults
     to the five toys in TOYS.
@@ -107,7 +106,7 @@ class ToyRotationEnv(gym.Env):
 # The next state, after advancing the day
     def _observe(self):
         days_since_play = tuple(
-            self.episode_days if last_play_day is None else self._day - last_play_day
+            0 if last_play_day is None else self._day - last_play_day
             for last_play_day in self._last_play_day
         )
         decisions_remaining = self.episode_days - self._day + 1

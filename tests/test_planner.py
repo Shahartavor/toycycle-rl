@@ -13,13 +13,13 @@ from toy_env import TOYS, ToyRotationEnv, min_episode_days
 MANY_TOYS = [(f"Toy {i}", 4 + i % 9, 1 + i % 4) for i in range(22)]
 
 
-def test_default_env_is_unchanged_and_starts_at_episode_days() -> None:
+def test_default_env_is_unchanged() -> None:
     env = ToyRotationEnv()
     assert env.toys == TOYS
     assert env.action_space.n == 10
     assert ring_rotation(5) == FIXED_ROTATION
     state, _ = env.reset()
-    assert state == (28, 28, 28, 28, 28, 28)
+    assert state == (0, 0, 0, 0, 0, 28)
 
 
 def test_custom_toys_change_action_and_observation_spaces() -> None:
@@ -27,30 +27,30 @@ def test_custom_toys_change_action_and_observation_spaces() -> None:
     assert env.action_space.n == 22 * 21 // 2
     state, _ = env.reset()
     assert len(state) == 23
-    assert state == tuple([12] * 23)
+    assert state == tuple([0] * 22 + [12])
 
 
 def test_toy_with_renewal_longer_than_episode_still_starts_ready_once() -> None:
     # Default Teddy Bear has renewal_days=4, while min_episode_days(5)=3.
     env = ToyRotationEnv(episode_days=3)
     state, _ = env.reset()
-    assert state == (3, 3, 3, 3, 3, 3)
+    assert state == (0, 0, 0, 0, 0, 3)
 
     # Day 1: pick (1, 2) -> Piano (10, 2d) + Teddy (12, 4d) -> both ready (22).
     action_1_2 = env.actions.index((1, 2))
     s1, r1, term1, _, _ = env.step(action_1_2)
     assert r1 == 22 and not term1
-    assert s1 == (3, 1, 1, 3, 3, 2)
+    assert s1 == (0, 1, 1, 0, 0, 2)
 
     # Day 2: pick (1, 2) again -> both cooling down -> 0.
     s2, r2, term2, _, _ = env.step(action_1_2)
     assert r2 == 0 and not term2
-    assert s2 == (3, 2, 2, 3, 3, 1)
+    assert s2 == (0, 2, 2, 0, 0, 1)
 
     # Day 3: pick (1, 2) again -> Piano (2d) plays (10), Teddy (4d) still cooling down (0).
     s3, r3, term3, _, _ = env.step(action_1_2)
     assert r3 == 10 and term3
-    assert s3 == (3, 1, 3, 3, 3, 0)
+    assert s3 == (0, 1, 3, 0, 0, 0)
 
 
 @pytest.mark.parametrize(

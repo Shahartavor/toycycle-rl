@@ -85,24 +85,24 @@ def test_seeded_tie_breaking_and_no_q_updates_during_evaluation() -> None:
 def test_zero_minute_inference_matches_toy_env_transitions() -> None:
     env = ToyRotationEnv(episode_days=10)
     init_obs, _ = env.reset(seed=0)
-    assert init_obs == (10, 10, 10, 10, 10, 10)
+    assert init_obs == (0, 0, 0, 0, 0, 10)
 
     # Day 1: action 0 -> (0, 1) (Puzzle 3d + Piano 2d), both play -> 0 zeros.
     next_obs, reward, _, _, info = env.step(0)
     assert reward == 18
-    assert next_obs == (1, 1, 10, 10, 10, 9)
+    assert next_obs == (1, 1, 0, 0, 0, 9)
     assert infer_zero_minute_selections((0, 1), next_obs, info) == 0
 
     # Day 2: repeat action 0 -> both on cooldown -> 0 reward -> 2 zeros.
     next_obs2, reward2, _, _, info2 = env.step(0)
     assert reward2 == 0
-    assert next_obs2 == (2, 2, 10, 10, 10, 8)
+    assert next_obs2 == (2, 2, 0, 0, 0, 8)
     assert infer_zero_minute_selections((0, 1), next_obs2, info2) == 2
 
     # Day 3: repeat action 0 -> Piano (2d) plays (10), Puzzle (3d) still on cooldown (0) -> 1 zero.
     next_obs3, reward3, _, _, info3 = env.step(0)
     assert reward3 == 10
-    assert next_obs3 == (3, 1, 10, 10, 10, 7)
+    assert next_obs3 == (3, 1, 0, 0, 0, 7)
     assert infer_zero_minute_selections((0, 1), next_obs3, info3) == 1
 
 
