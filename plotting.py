@@ -435,3 +435,168 @@ def plot_episode_budget_comparison(
     fig.savefig(target, dpi=150)
     plt.close(fig)
     return target
+
+
+def plot_alpha_comparison(
+    histories_by_alpha: Mapping[float, Mapping[int, Sequence[TrainingEpisodeLog]]],
+    eval_summaries_by_alpha: Mapping[float, Mapping[str, Any]],
+    random_eval_summary: Mapping[str, Any],
+    fixed_eval_summary: Mapping[str, Any],
+    output_path: str | Path,
+    *,
+    episodes: int = 3000,
+    episode_days: int = 28,
+    window: int = 50,
+    theoretical_optimum: Mapping[str, Any] | None = None,
+) -> Path:
+    """Compare multiple learning rates (alpha) over training and final evaluation."""
+    if not histories_by_alpha:
+        raise ValueError("histories_by_alpha must be non-empty.")
+
+    target = Path(output_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    sorted_alphas = sorted(histories_by_alpha.keys())
+    palette = ["#94a3b8", "#38bdf8", "#2563eb", "#7c3aed", "#db2777", "#ea580c"]
+
+    fig, (ax_curve, ax_bar) = plt.subplots(
+        1, 2, figsize=(13, 5.0), gridspec_kw={"width_ratios": [1.35, 1.15]}
+    )
+
+    fixed_mean = float(fixed_eval_summary["mean_play_minutes"])
+    rand_mean = float(random_eval_summary["mean_play_minutes"])
+
+    # Left panel: Moving-average training curve per alpha.
+    for idx, alpha in enumerate(sorted_alphas):
+        seed_map = histories_by_alpha[alpha]
+        sorted_seeds = sorted(seed_map.keys())
+        ep_axis = np.array([h.episode for h in seed_map[sorted_seeds[0]]], dtype=np.int64)
+        eff_window = min(window, max(1, len(ep_axis) // 5))
+        ma_matrix = np.vstack(
+            [
+                compute_moving_average(
+                    [h.episode_return for h in seed_map[s]], window=eff_window
+                )
+                for s in sorted_seeds
+            ]
+        )
+        mean_ma = np.mean(ma_matrix, axis=0)
+        color = palette[idx % len(palette)]
+        lw = 2.6 if abs(alpha - 0.5) < 1e-9 else 1.8
+        ax_curve.plot(
+            ep_axis,
+            mean_ma,
+            color=color,
+            linewidth=lw,
+            label=f"α = {alpha:g} (mean MA({eff_window}))",
+        )
+
+    ax_curve.axhline(
+        fixed_mean,
+        color="#059669",
+        linestyle="--",
+        linewidth=1.8,
+        label=f"Fixed Rotation ({fixed_mean:.1f} min)",
+    )
+    ax_curve.axhline(
+        rand_mean,
+        color="#d97706",
+        linestyle=":",
+        linewidth=1.8,
+        label=f"Random ({rand_mean:.1f} min)",
+    )
+    if theoretical_optimum is not None:
+        opt_val = float(theoretical_optimum["minutes"])
+        ax_curve.axhline(
+            opt_val,
+            color="#475569",
+            linestyle="-.",
+            linewidth=1.5,
+            alpha=0.85,
+            label=f"Fully-Informed Optimum ({opt_val:.0f} min)",
+        )
+
+    ax_curve.set_title(f"Training Curves by Learning Rate ({episodes:,} Episodes)")
+    ax_curve.set_xlabel("Training Episode")
+    ax_curve.set_ylabel("Episode Return (play minutes)")
+    ax_curve.grid(True, alpha=0.3)
+    ax_curve.legend(loc="lower right", fontsize=8)
+
+    # Right panel: Final evaluation comparison (epsilon=0) across alphas + baselines.
+    labels = [f"α={a:g}" for a in sorted_alphas] + ["Fixed\nRotation", "Random"]
+    means = [float(eval_summaries_by_alpha[a]["mean_play_minutes"]) for a in sorted_alphas] + [
+        fixed_mean,
+        rand_mean,
+    ]
+    stds = [float(eval_summaries_by_alpha[a]["std_play_minutes"]) for a in sorted_alphas] + [
+        0.0,
+        float(random_eval_summary["std_play_minutes"]),
+    ]
+    zeros = [
+        float(eval_summaries_by_alpha[a]["mean_zero_minute_selections"]) for a in sorted_alphas
+    ] + [
+        float(fixed_eval_summary["mean_zero_minute_selections"]),
+        float(random_eval_summary["mean_zero_minute_selections"]),
+    ]
+    bar_colors = [palette[i % len(palette)] for i in range(len(sorted_alphas))] + [
+        "#059669",
+        "#d97706",
+    ]
+
+    x_pos = np.arange(len(labels))
+    bars = ax_bar.bar(
+        x_pos,
+        means,
+        yerr=stds,
+        capsize=4,
+        color=bar_colors,
+        alpha=0.92,
+        width=0.62,
+        edgecolor="#1e293b",
+        linewidth=0.7,
+    )
+
+    y_top = max(m + s for m, s in zip(means, stds))
+    if theoretical_optimum is not None:
+        opt_val = float(theoretical_optimum["minutes"])
+        y_top = max(y_top, opt_val)
+        ax_bar.axhline(opt_val, color="#475569", linestyle="-.", linewidth=1.5, alpha=0.85)
+        ax_bar.text(
+            len(labels) - 0.5,
+            opt_val + y_top * 0.015,
+            f"Oracle opt: {opt_val:.0f}",
+            ha="right",
+            va="bottom",
+            fontsize=8,
+            color="#475569",
+            fontweight="bold",
+        )
+
+    ax_bar.set_ylim(0, y_top * 1.24)
+    ax_bar.set_xticks(x_pos)
+    ax_bar.set_xticklabels(labels, fontsize=8.5)
+    ax_bar.set_ylabel(f"Total Play Minutes ({episode_days} days)")
+    ax_bar.set_title("Final Evaluation (ε=0, 5 seeds per α)")
+    ax_bar.grid(True, axis="y", alpha=0.3)
+
+    for bar, m_val, s_val, z_val in zip(bars, means, stds, zeros):
+        ax_bar.text(
+            bar.get_x() + bar.get_width() / 2.0,
+            m_val + s_val + y_top * 0.02,
+            f"{m_val:.1f}\n({z_val:.1f}z)",
+            ha="center",
+            va="bottom",
+            fontsize=7.8,
+            fontweight="bold",
+        )
+
+    fig.suptitle(
+        f"ToyCycle RL: Learning Rate (α) Comparison — {episodes:,} Episodes ({episode_days} Days)",
+        fontsize=12,
+        fontweight="bold",
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.savefig(target, dpi=150)
+    plt.close(fig)
+    return target
+

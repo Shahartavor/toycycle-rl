@@ -11,7 +11,7 @@ import pytest
 
 from baseline_agents import FixedRotationAgent, RandomAgent
 from evaluation import evaluate_agent_episode
-from experiments import run_episode_budget_comparison
+from experiments import run_alpha_comparison, run_episode_budget_comparison
 from main import run_episode
 from q_learning_agent import (
     QLearningAgent,
@@ -26,6 +26,7 @@ from toy_env import ToyRotationEnv
 def test_zero_init_default_gamma_and_no_default_clock_cap() -> None:
     agent = QLearningAgent()
     assert agent.config.gamma == 1.0
+    assert agent.config.alpha == 0.5
     assert agent.config.clock_cap is None
     assert np.all(agent.get_q_values((28, 28, 28, 28, 28, 28)) == 0.0)
     assert agent.visited_states_count == 0
@@ -185,3 +186,18 @@ def test_budget_comparison_smoke_with_existing_baselines(tmp_path: Path) -> None
     env = ToyRotationEnv(episode_days=14)
     assert run_episode(env, FixedRotationAgent(env)) > 0
     assert run_episode(env, RandomAgent(env, seed=0)) > 0
+
+
+def test_alpha_comparison_smoke(tmp_path: Path) -> None:
+    report = run_alpha_comparison(
+        episode_days=10,
+        alphas=(0.1, 0.5, 1.0),
+        episodes=20,
+        seeds=(0, 1),
+        moving_avg_window=5,
+        random_episodes=10,
+        output_dir=tmp_path / "alphas",
+    )
+    assert len(report["summary"]) == 3
+    assert Path(report["plot"]).stat().st_size > 0
+

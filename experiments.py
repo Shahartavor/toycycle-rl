@@ -22,6 +22,7 @@ from evaluation import (
     summarize_evaluation_results,
 )
 from plotting import (
+    plot_alpha_comparison,
     plot_episode_budget_comparison,
     plot_rl_vs_baselines,
     plot_training_returns,
@@ -141,7 +142,7 @@ def run_training(
     *,
     seeds: Sequence[int] = (0, 1, 2, 3, 4),
     episodes: int = 1000,
-    alpha: float = 0.1,
+    alpha: float = 0.5,
     alpha_end: float | None = None,
     gamma: float = 1.0,
     epsilon_start: float = 1.0,
@@ -224,9 +225,9 @@ def run_training(
 def run_episode_budget_comparison(
     episode_days: int = 28,
     *,
-    episode_budgets: Sequence[int] = (500, 1000, 2000),
+    episode_budgets: Sequence[int] = (1000, 2000, 3000),
     seeds: Sequence[int] = (0, 1, 2, 3, 4),
-    alpha: float = 0.1,
+    alpha: float = 0.5,
     alpha_end: float | None = None,
     gamma: float = 1.0,
     epsilon_start: float = 1.0,
@@ -366,14 +367,134 @@ def run_episode_budget_comparison(
     return report
 
 
+def run_alpha_comparison(
+    episode_days: int = 28,
+    *,
+    alphas: Sequence[float] = (0.1, 0.3, 0.5, 0.7, 1.0),
+    episodes: int = 3000,
+    seeds: Sequence[int] = (0, 1, 2, 3, 4),
+    gamma: float = 1.0,
+    epsilon_start: float = 1.0,
+    epsilon_end: float = 0.05,
+    epsilon_schedule: EpsilonSchedule = "linear",
+    epsilon_decay: float = 0.995,
+    clock_cap: int | None = None,
+    moving_avg_window: int = 50,
+    random_episodes: int = 100,
+    eval_seed: int = 42,
+    output_dir: str | Path = "outputs/alpha_comparison",
+) -> dict[str, Any]:
+    """Train and compare multiple learning rates (alpha) over `episodes` vs baselines."""
+    if not alphas:
+        raise ValueError("alphas must be non-empty.")
+
+    env_factory = lambda: make_toy_env(episode_days=episode_days)
+    out_path = Path(output_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    theoretical_optimum = compute_fully_informed_optimum(TOYS, episode_days)
+    baseline_summaries = evaluate_baselines(
+        env_factory,
+        random_episodes=random_episodes,
+        eval_seed=eval_seed,
+    )
+    fixed_summary = baseline_summaries["fixed_rotation"]
+    random_summary = baseline_summaries["random_selection"]
+
+    histories_by_alpha: dict[float, dict[int, list[Any]]] = {}
+    eval_summaries_by_alpha: dict[float, dict[str, Any]] = {}
+    summary_rows: list[dict[str, Any]] = []
+
+    for alpha in alphas:
+        alpha_f = float(alpha)
+        alpha_tag = f"alpha_{str(alpha_f).replace('.', '_')}"
+        train_results = run_training(
+            env_factory,
+            seeds=seeds,
+            episodes=episodes,
+            alpha=alpha_f,
+            gamma=gamma,
+            epsilon_start=epsilon_start,
+            epsilon_end=epsilon_end,
+            epsilon_schedule=epsilon_schedule,
+            epsilon_decay=epsilon_decay,
+            clock_cap=clock_cap,
+            output_dir=out_path / alpha_tag / "train",
+            moving_avg_window=moving_avg_window,
+        )
+        agents_by_label = {
+            f"q_agent_seed_{seed}": res.agent for seed, res in sorted(train_results.items())
+        }
+        rl_summary, _ = evaluate_q_agents(
+            env_factory,
+            agents_by_label,
+            eval_seed=eval_seed,
+            traces_dir=out_path / alpha_tag / "eval" / "traces",
+        )
+        histories_by_alpha[alpha_f] = {
+            seed: res.history for seed, res in sorted(train_results.items())
+        }
+        eval_summaries_by_alpha[alpha_f] = rl_summary
+        summary_rows.append(
+            {
+                "policy": f"q_learning_alpha_{alpha_f:g}",
+                "alpha": alpha_f,
+                "episodes_trained": episodes,
+                "num_evaluations": rl_summary["num_evaluations"],
+                "mean_play_minutes": rl_summary["mean_play_minutes"],
+                "std_play_minutes": rl_summary["std_play_minutes"],
+                "min_play_minutes": rl_summary["min_play_minutes"],
+                "max_play_minutes": rl_summary["max_play_minutes"],
+                "mean_zero_minute_selections": rl_summary["mean_zero_minute_selections"],
+            }
+        )
+
+    plot_path = plot_alpha_comparison(
+        histories_by_alpha=histories_by_alpha,
+        eval_summaries_by_alpha=eval_summaries_by_alpha,
+        random_eval_summary=random_summary,
+        fixed_eval_summary=fixed_summary,
+        output_path=out_path / f"alpha_comparison_{episodes}_episodes.png",
+        episodes=episodes,
+        episode_days=episode_days,
+        window=moving_avg_window,
+        theoretical_optimum=theoretical_optimum,
+    )
+
+    export_summary_csv(summary_rows, out_path / "alpha_comparison_summary.csv")
+    report = {
+        "episode_days": episode_days,
+        "episodes": episodes,
+        "alphas": [float(a) for a in alphas],
+        "seeds": [int(s) for s in seeds],
+        "theoretical_optimum": theoretical_optimum,
+        "baselines": {
+            "fixed_rotation": fixed_summary,
+            "random_selection": random_summary,
+        },
+        "plot": str(plot_path),
+        "summary": summary_rows,
+    }
+    export_json(report, out_path / "alpha_comparison_report.json")
+    return report
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Train and compare Tabular Q-learning against ToyCycle baselines."
     )
     parser.add_argument("--episode-days", type=int, default=28)
-    parser.add_argument("--budgets", type=int, nargs="+", default=[500, 1000, 2000])
+    parser.add_argument("--budgets", type=int, nargs="+", default=[1000, 2000, 3000])
+    parser.add_argument(
+        "--compare-alphas",
+        type=float,
+        nargs="+",
+        default=None,
+        help="Compare multiple learning rates over --alpha-episodes (e.g., --compare-alphas 0.1 0.3 0.5 0.7 1.0).",
+    )
+    parser.add_argument("--alpha-episodes", type=int, default=3000)
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
-    parser.add_argument("--alpha", type=float, default=0.1)
+    parser.add_argument("--alpha", type=float, default=0.5)
     parser.add_argument("--alpha-end", type=float, default=None)
     parser.add_argument("--gamma", type=float, default=1.0)
     parser.add_argument("--epsilon-start", type=float, default=1.0)
@@ -396,6 +517,34 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     clock_cap = None if args.clock_cap <= 0 else args.clock_cap
+
+    if args.compare_alphas:
+        report = run_alpha_comparison(
+            episode_days=args.episode_days,
+            alphas=args.compare_alphas,
+            episodes=args.alpha_episodes,
+            seeds=args.seeds,
+            gamma=args.gamma,
+            epsilon_start=args.epsilon_start,
+            epsilon_end=args.epsilon_end,
+            epsilon_schedule=args.epsilon_schedule,
+            epsilon_decay=args.epsilon_decay,
+            clock_cap=clock_cap,
+            moving_avg_window=args.window,
+            random_episodes=args.random_episodes,
+            eval_seed=args.eval_seed,
+            output_dir=args.output_dir,
+        )
+        print(f"=== Learning Rate Comparison ({args.alpha_episodes} episodes, {args.episode_days} days) ===")
+        for row in report["summary"]:
+            print(
+                f"  - alpha={row['alpha']:g}: mean={row['mean_play_minutes']:.2f} "
+                f"(std={row['std_play_minutes']:.2f}, min={row['min_play_minutes']:g}, max={row['max_play_minutes']:g}), "
+                f"zeros={row['mean_zero_minute_selections']:.2f}"
+            )
+        print(f"Plot: {report['plot']}")
+        return
+
     report = run_episode_budget_comparison(
         episode_days=args.episode_days,
         episode_budgets=args.budgets,
