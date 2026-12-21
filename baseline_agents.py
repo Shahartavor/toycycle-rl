@@ -3,20 +3,26 @@
 from random import Random
 
 
-# Puzzle + Piano,  Teddy + Race car, Puzzle + Ball, Piano + Teddy, Race car + Ball
+# Puzzle + Piano, Piano + Teddy, Teddy + Race car, Race car + Ball, Ball + Puzzle.
 # The environment stores each pair with the smaller toy index first.
 FIXED_ROTATION = ((0, 1), (2, 3), (0, 4), (1, 2), (3, 4))
 
-def ring_rotation(num_toys):
-    """Pair each toy with the next one around a ring: (0,1), (1,2), ..., (n-1,0).
 
-    Every toy appears twice per cycle of `num_toys` days. For the five default
-    toys this is exactly FIXED_ROTATION.
+def ring_rotation(num_toys):
+    """Pair toys sequentially around a cyclic queue without consecutive overlap (for n >= 4).
+
+    For even `num_toys`, partitions toys into `num_toys // 2` disjoint pairs per cycle.
+    For odd `num_toys`, cycles through two passes (`num_toys` days) so each toy appears
+    twice per cycle. For the five default toys this is exactly FIXED_ROTATION.
     """
     if num_toys == 2:
         return ((0, 1),)
+    if num_toys % 2 == 0:
+        return tuple((2 * k, 2 * k + 1) for k in range(num_toys // 2))
+    stream = [i % num_toys for i in range(2 * num_toys)]
     return tuple(
-        tuple(sorted((toy, (toy + 1) % num_toys))) for toy in range(num_toys)
+        tuple(sorted((stream[2 * k], stream[2 * k + 1])))
+        for k in range(num_toys)
     )
 
 
@@ -32,7 +38,7 @@ class RandomAgent:
 
 
 class FixedRotationAgent:
-    """Repeat a ring schedule in which each toy appears twice per cycle."""
+    """Repeat a cyclic toy-queue schedule without consecutive-day overlap."""
 
     def __init__(self, env):
         self._episode_days = env.episode_days

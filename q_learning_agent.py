@@ -74,7 +74,7 @@ class QLearningConfig:
     """Hyperparameters and reproducibility settings for tabular Q-learning."""
 
     episodes: int = 1000
-    alpha: float = 0.1
+    alpha: float = 0.5
     alpha_end: float | None = None
     gamma: float = 1.0
     epsilon_start: float = 1.0
