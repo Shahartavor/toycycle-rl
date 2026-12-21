@@ -50,9 +50,9 @@ class ToyRotationEnv(gym.Env):
     """Present one pair of toys per day and earn their combined playtime.
 
     The observation contains days since each toy's last successful play,
-    in toy order, followed by the number of decisions remaining. Every toy
-    starts at `episode_days` (never played yet, ready on first play) and
-    counters are capped only at `episode_days` (no hidden recovery bound).
+    in toy order, followed by the number of decisions remaining. A value of
+    `episode_days` in a toy's position means it has never produced play this
+    episode (or has waited the full episode length).
 
     `toys` is a sequence of (name, play_minutes, renewal_days); it defaults
     to the five toys in TOYS.
@@ -68,49 +68,47 @@ class ToyRotationEnv(gym.Env):
         # Each action index identifies one unordered pair of toy indices.
         self.actions = tuple(combinations(range(len(self.toys)), 2))
         self.action_space = spaces.Discrete(len(self.actions))
-        # State has one elapsed-day counter per toy (0..episode_days), plus decisions remaining.
+        # state has one elapsed-day counter per toy, plus one for decisions remaining.
         self.observation_space = spaces.Tuple(
             tuple(spaces.Discrete(self.episode_days + 1) for _ in range(len(self.toys) + 1))
         )
 
         self._day = 0
-        self._counters = [self.episode_days] * len(self.toys)
+        self._last_play_day = [None] * len(self.toys)
 
+# reset() starts a new episode 
     def reset(self, *, seed=None, options=None):
-        """Start a new episode with all toy counters initialized to episode_days."""
         super().reset(seed=seed)
         self._day = 1
-        self._counters = [self.episode_days] * len(self.toys)
+        self._last_play_day = [None] * len(self.toys)
         return self._observe(), {}
 
+# step(action) runs one day of the simulation using the toy pair the agent chose
     def step(self, action):
-        """Run one day of the simulation using the toy pair the agent chose."""
-        if self._day == 0 or self._day > self.episode_days:
+        if self._day == 0 or self._day > self.episode_days: # means the episode already ended
             raise RuntimeError("Call reset() before starting a new episode")
-
-        if not self.action_space.contains(action):
+        
+        if not self.action_space.contains(action): # check if the action is valid
             raise ValueError(f"Invalid action: {action!r}")
 
         reward = 0
-        played_toys = set()
         for toy in self.actions[int(action)]:
             _, play_minutes, renewal_days = self.toys[toy]
-            # Ready if counter >= renewal_days, or never played yet (counter == episode_days).
-            if self._counters[toy] == self.episode_days or self._counters[toy] >= renewal_days:
-                reward += play_minutes
-                played_toys.add(toy)
-
-        # Positive play resets counter to 0, then all counters advance by 1 (capped at episode_days).
-        for toy in range(len(self.toys)):
-            if toy in played_toys:
-                self._counters[toy] = 1
-            else:
-                self._counters[toy] = min(self.episode_days, self._counters[toy] + 1)
+            last_play_day = self._last_play_day[toy]
+            if last_play_day is None or self._day - last_play_day >= renewal_days:
+                reward += play_minutes # collect the reward for this toy
+                self._last_play_day[toy] = self._day
 
         self._day += 1
         terminated = self._day > self.episode_days
-        return self._observe(), reward, terminated, False, {}
+        return self._observe(), reward, terminated, False, {} # return the observation, reward
+# False is the value of truncated, Gymnasium’s flag for an episode cut short by an external limit.
 
+# The next state, after advancing the day
     def _observe(self):
+        days_since_play = tuple(
+            self.episode_days if last_play_day is None else self._day - last_play_day
+            for last_play_day in self._last_play_day
+        )
         decisions_remaining = self.episode_days - self._day + 1
-        return (*self._counters, decisions_remaining)
+        return (*days_since_play, decisions_remaining)
