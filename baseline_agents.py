@@ -5,8 +5,8 @@ from random import Random
 
 # Puzzle + Piano, Piano + Teddy, Teddy + Race car, Race car + Ball, Ball + Puzzle.
 # The environment stores each pair with the smaller toy index first.
-FIXED_ROTATION = ((0, 1), (1, 2), (2, 3), (3, 4), (0, 4))
-
+#FIXED_ROTATION = ((0, 1), (1, 2), (2, 3), (3, 4), (0, 4))
+FIXED_ROTATION = ((0, 1), (2, 3), (0, 4), (1, 2), (3, 4))
 
 def ring_rotation(num_toys):
     """Pair each toy with the next one around a ring: (0,1), (1,2), ..., (n-1,0).
