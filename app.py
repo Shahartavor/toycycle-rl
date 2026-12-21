@@ -49,6 +49,7 @@ def plan():
             payload.get("toys") or [],
             payload.get("days", 0),
             payload.get("episodes", 0),
+            alpha=payload.get("alpha", 0.5),
         )
     except (KeyError, TypeError, ValueError) as exc:
         return jsonify({"error": str(exc)}), 400

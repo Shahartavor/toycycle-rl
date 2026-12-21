@@ -128,11 +128,21 @@ def test_web_api_plan_and_errors() -> None:
     defaults = client.get("/api/defaults").get_json()
     assert len(defaults["toys"]) == 5
 
-    ok = client.post("/api/plan", json={"toys": defaults["toys"], "days": 6, "episodes": 20})
+    ok = client.post(
+        "/api/plan",
+        json={"toys": defaults["toys"], "days": 6, "episodes": 20, "alpha": 0.7},
+    )
     assert ok.status_code == 200
     payload = ok.get_json()
     assert payload["best"] in {"q_learning", "fixed", "random"}
+    assert payload["alpha"] == pytest.approx(0.7)
     assert payload["theoretical_optimum"]["exact"] is True
+
+    bad_alpha = client.post(
+        "/api/plan",
+        json={"toys": defaults["toys"], "days": 6, "episodes": 20, "alpha": 1.5},
+    )
+    assert bad_alpha.status_code == 400 and "alpha" in bad_alpha.get_json()["error"].lower()
 
     bad = client.post("/api/plan", json={"toys": defaults["toys"], "days": 1, "episodes": 20})
     assert bad.status_code == 400 and "days" in bad.get_json()["error"]
