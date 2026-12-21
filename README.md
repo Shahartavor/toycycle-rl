@@ -23,7 +23,7 @@ Can tabular Q-learning achieve more simulated playtime over X days than a fixed 
 | Agent | How it chooses | Knows the toy settings? |
 |---|---|---|
 | **Tabular Q-learning** | Learns from trial and error during training (no renewal cap assumed), then plays greedily (ε = 0). | No |
-| **Fixed rotation** | Ring of neighbouring pairs (1+2, 2+3, …, n+1), so each toy appears twice per cycle. For the 5 default toys this is the original fixed schedule. | No |
+| **Fixed rotation** | Goes through the toys two at a time in order and then starts over, so a toy is never offered two days in a row. Even number of toys: 1+2, 3+4, … (each toy once per cycle of toys ÷ 2 days). Odd number: wraps around, e.g. 5 toys → 1+2, 3+4, 5+1, 2+3, 4+5 (each toy twice per 5-day cycle). | No |
 | **Random** | A random pair each day. | No |
 
 ### Separate Reference Ceiling (Fully-Informed Oracle)
@@ -61,7 +61,7 @@ episodes is capped for large inputs, and the site shows the cap (for example 2,8
 
 ### Project structure
 - `toy_env.py`: Gymnasium `ToyRotationEnv` simulator (28-day default episode, custom toy lists via `toys=[(name, playtime, renewal_days), ...]`).
-- `baseline_agents.py`: `RandomAgent` and `FixedRotationAgent` (ring rotation for any number of toys).
+- `baseline_agents.py`: `RandomAgent` and `FixedRotationAgent` (in-order pairs without back-to-back repeats, for any number of toys).
 - `q_learning_agent.py`: Tabular Q-learning agent implemented from scratch with NumPy (`gamma=1.0`, zero init, no hidden renewal cap, epsilon-greedy with seeded tie-breaking, non-bootstrapping terminal update, `.npz` save/load, read-only `GreedyQPolicy` for evaluation).
 - `planner.py`: Runs the blind agents on a parent's toys, computes the separate fully-informed theoretical optimum, and returns the comparison and training curve.
 - `app.py`: Flask server for the website (`/api/defaults`, `/api/episode-cap`, `/api/plan`).

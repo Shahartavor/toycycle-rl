@@ -41,7 +41,7 @@ AGENT_INFO = {
     ),
     "fixed": (
         "Fixed rotation",
-        "Cycles through neighbouring pairs (toy 1+2, 2+3, ...), so every toy appears twice per cycle.",
+        "Goes through your toys two at a time in order (toy 1+2, 3+4, ...) and then starts over, so every toy gets a turn.",
     ),
     "random": (
         "Random",
