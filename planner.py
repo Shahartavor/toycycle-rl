@@ -223,6 +223,7 @@ def plan_rotation(
     days: int,
     episodes: int,
     *,
+    alpha: float = 0.5,
     seeds: Sequence[int] = Q_SEEDS,
 ) -> dict[str, Any]:
     """Run every blind agent on the parent's toys and report the theoretical optimum separately.
@@ -254,6 +255,9 @@ def plan_rotation(
             f"{episodes} episodes with {num_toys} toys over {days} days could need more "
             f"memory than allowed. Use at most {episode_cap} episodes, fewer toys or fewer days."
         )
+    alpha = float(alpha)
+    if not (0.0 < alpha <= 1.0):
+        raise ValueError(f"Learning rate (alpha) must be in (0, 1], got {alpha}")
 
     def make_env() -> ToyRotationEnv:
         return ToyRotationEnv(episode_days=days, toys=toy_tuples)
@@ -264,7 +268,7 @@ def plan_rotation(
     # Q-learning: trained with clock_cap=None (no hidden renewal upper bound).
     q_scores, q_best, histories = [], None, []
     for seed in seeds:
-        cfg = QLearningConfig(episodes=episodes, seed=int(seed), clock_cap=None)
+        cfg = QLearningConfig(episodes=episodes, alpha=alpha, seed=int(seed), clock_cap=None)
         trained = train_q_learning(make_env, config=cfg)
         histories.append([h.episode_return for h in trained.history])
         score, trace = _run_traced(env, trained.agent.as_greedy_policy(tie_break_seed=42))
@@ -300,6 +304,7 @@ def plan_rotation(
         ],
         "days": days,
         "episodes": episodes,
+        "alpha": alpha,
         "q_seeds": len(seeds),
         "agents": results,
         "best": best["key"],

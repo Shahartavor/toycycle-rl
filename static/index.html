@@ -159,6 +159,15 @@ object-position: center;
         <span id="status" class="status" aria-live="polite"></span>
       </div>
     </div>
+    <details style="margin-top:12px">
+      <summary>Advanced settings (Q-learning)</summary>
+      <div class="row" style="margin-top:10px">
+        <label class="field">Learning rate (α)
+          <input id="alpha" type="number" class="num-sm" min="0.05" max="1" step="0.05" value="0.5">
+          <span class="hint">From 0.05 to 1.0 (default 0.5). Higher values update Q-values faster in deterministic simulations.</span>
+        </label>
+      </div>
+    </details>
     <div id="error" class="error" role="alert" hidden></div>
   </section>
 
@@ -308,7 +317,11 @@ object-position: center;
       if (!(t.minutes > 0)) throw new Error(`Toy ${i + 1}: playtime must be more than 0 minutes.`);
       if (!Number.isInteger(t.renewal_days) || t.renewal_days < 1) throw new Error(`Toy ${i + 1}: renewal days must be a whole number of at least 1.`);
     });
-    return { toys, days: Number($("days").value), episodes };
+    const alpha = Number($("alpha").value);
+    if (!(alpha > 0 && alpha <= 1)) {
+      throw new Error("Learning rate (α) must be between 0.05 and 1.0.");
+    }
+    return { toys, days: Number($("days").value), episodes, alpha };
   }
 
   async function run() {
@@ -350,7 +363,7 @@ object-position: center;
     const pct = opt.minutes > 0 ? ((100 * best.mean_minutes) / opt.minutes).toFixed(1) : "0.0";
     $("optimumShare").textContent = ` · ${best.name} reached ${pct}% of this ceiling`;
     $("optimumDesc").textContent = opt.description;
-    $("compareSub").textContent = `${d.toys.length} toys over ${d.days} days. All competing agents are blind to hidden toy parameters. Q-learning trained on ${d.episodes.toLocaleString()} episodes, ${d.q_seeds} separate runs (its bar shows the average, its rotation the best run). Random is the average of ${d.agents.find((a) => a.key === "random").runs} runs.`;
+    $("compareSub").textContent = `${d.toys.length} toys over ${d.days} days. All competing agents are blind to hidden toy parameters. Q-learning trained on ${d.episodes.toLocaleString()} episodes (α=${d.alpha}), ${d.q_seeds} separate runs (its bar shows the average, its rotation the best run). Random is the average of ${d.agents.find((a) => a.key === "random").runs} runs.`;
     renderTabs();
     renderCalendar();
     renderBar();
