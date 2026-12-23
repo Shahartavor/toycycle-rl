@@ -19,14 +19,15 @@ TOYS = (
 
 
 MAX_EPISODE_DAYS = 40
+DEFAULT_TOYS_PER_DAY = 2
 
 
-def min_episode_days(num_toys):
-    """Fewest days in which every toy can be offered at least once (two per day)."""
-    return max(1, ceil(index(num_toys) / 2))
+def min_episode_days(num_toys, toys_per_day=DEFAULT_TOYS_PER_DAY):
+    """Fewest days in which every toy can be offered at least once."""
+    return max(1, ceil(index(num_toys) / index(toys_per_day)))
 
 
-def validate_toys(toys):
+def validate_toys(toys, toys_per_day=DEFAULT_TOYS_PER_DAY):
     """Return toys as a tuple of (name, play_minutes, renewal_days) after checking them."""
     checked = []
     for item in toys:
@@ -41,31 +42,38 @@ def validate_toys(toys):
         if play_minutes.is_integer():
             play_minutes = int(play_minutes)
         checked.append((name, play_minutes, renewal_days))
-    if len(checked) < 2:
-        raise ValueError("At least two toys are needed, because two are offered each day")
+    toys_per_day = index(toys_per_day)
+    if toys_per_day < 1:
+        raise ValueError("At least one toy must be offered each day")
+    if len(checked) < max(2, toys_per_day):
+        raise ValueError(
+            f"At least {max(2, toys_per_day)} toys are needed, because "
+            f"{toys_per_day} are offered each day"
+        )
     return tuple(checked)
 
 
 class ToyRotationEnv(gym.Env):
-    """Present one pair of toys per day and earn their combined playtime.
+    """Present `toys_per_day` toys each day (a pair by default) and earn their combined playtime.
 
     The observation contains days since each toy's last successful play,
     in toy order, followed by the number of decisions remaining. A zero
     in a toy's position means it has never produced play this episode.
 
     `toys` is a sequence of (name, play_minutes, renewal_days); it defaults
-    to the five toys in TOYS.
+    to the five toys in TOYS. `toys_per_day` stays fixed for the whole episode.
     """
 
-    def __init__(self, episode_days=28, toys=TOYS):
+    def __init__(self, episode_days=28, toys=TOYS, toys_per_day=DEFAULT_TOYS_PER_DAY):
         super().__init__()
-        self.toys = validate_toys(toys)
+        self.toys_per_day = index(toys_per_day)
+        self.toys = validate_toys(toys, self.toys_per_day)
         self.episode_days = index(episode_days)
         if self.episode_days < 1:
             raise ValueError("episode_days must be at least 1 day")
 
-        # Each action index identifies one unordered pair of toy indices.
-        self.actions = tuple(combinations(range(len(self.toys)), 2))
+        # Each action index identifies one unordered group of toys_per_day toy indices.
+        self.actions = tuple(combinations(range(len(self.toys)), self.toys_per_day))
         self.action_space = spaces.Discrete(len(self.actions))
         # state has one elapsed-day counter per toy, plus one for decisions remaining.
         self.observation_space = spaces.Tuple(
@@ -82,7 +90,7 @@ class ToyRotationEnv(gym.Env):
         self._last_play_day = [None] * len(self.toys)
         return self._observe(), {}
 
-# step(action) runs one day of the simulation using the toy pair the agent chose
+# step(action) runs one day of the simulation using the toys the agent chose
     def step(self, action):
         if self._day == 0 or self._day > self.episode_days: # means the episode already ended
             raise RuntimeError("Call reset() before starting a new episode")

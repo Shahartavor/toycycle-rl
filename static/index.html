@@ -70,7 +70,7 @@ object-position: center;
   .row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end; }
   label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
   .hint { font-weight: 400; color: var(--text-secondary); font-size: 13px; }
-  input[type=number], input[type=text] {
+  input[type=number], input[type=text], select {
     font: inherit; color: inherit; background: var(--surface-1);
     border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; width: 100%;
   }
@@ -124,17 +124,26 @@ object-position: center;
 <main>
   <img class="banner" src="/static/ToyCycleRL_banner.png" alt="ToyCycle RL: Reinforcement Learning for Kid Engagement. A cartoon robot child surrounded by a teddy bear, ring stacker, ball and toy car on a circular arrow.">
   <h1 class="visually-hidden">ToyCycle Planner</h1>
-  <p class="sub">Enter your child's toys. The planner tries several strategies, including a reinforcement-learning agent, and shows the rotation that gives the most playtime. Two toys are offered each day.</p>
+  <p class="sub">Enter your child's toys. The planner tries several strategies, including a reinforcement-learning agent, and shows the rotation that gives the most playtime. You choose how many toys are offered each day (2, 3 or 4), and that number stays the same for the whole plan.</p>
 
   <section class="card">
     <h2>1. Your toys</h2>
     <p class="sub">"Playtime" is how many minutes your child plays with the toy when it feels new. "Renewal days" is how many days it takes before the toy feels new again.</p>
     <div class="row" style="margin-bottom:14px">
+      <label class="field">Toys offered each day
+        <select id="perDay" class="num-sm">
+          <option value="2" selected>2 toys</option>
+          <option value="3">3 toys</option>
+          <option value="4">4 toys</option>
+        </select>
+      </label>
       <label class="field">Number of toys
         <input id="numToys" type="number" class="num-sm" min="2" value="5">
       </label>
       <button id="resetToys" type="button">Reset to example toys</button>
     </div>
+    <p class="hint" id="perDayHint" style="margin:-4px 0 12px"></p>
+    <p class="hint" id="hiddenToysNote" style="margin:-6px 0 12px" hidden></p>
     <div class="toy-table">
       <table>
         <thead><tr><th>#</th><th>Toy name</th><th>Playtime (min)</th><th>Renewal days</th></tr></thead>
@@ -244,15 +253,22 @@ object-position: center;
 (() => {
   const $ = (id) => document.getElementById(id);
   const NS = "http://www.w3.org/2000/svg";
-  let limits = { max_toys: 30, max_days: 40, max_episodes: 10000, q_seeds: 3 };
+  let limits = { max_toys: 30, max_days: 40, max_episodes: 10000, q_seeds: 3, max_toys_by_toys_per_day: { 2: 30, 3: 20, 4: 12 } };
   let exampleToys = [];
+  // Every toy the parent has entered. `toys` is the part in use (the first N);
+  // a lower limit for 3 or 4 per day hides the rest without deleting them.
+  let store = [];
   let toys = [];
   let lastResult = null;
   let shownAgent = null;
 
   const fmt = (v) => Math.round(v).toLocaleString();
   const color = (key) => `var(--series-${key})`;
-  const minDays = (n) => Math.max(1, Math.ceil(n / 2));
+  const perDay = () => Number($("perDay").value);
+  const maxToys = () => limits.max_toys_by_toys_per_day[perDay()] || limits.max_toys;
+  const minToys = () => Math.max(2, perDay());
+  const minDays = (n) => Math.max(1, Math.ceil(n / perDay()));
+  const choose = (n, k) => { let c = 1; for (let i = 0; i < k; i++) c = (c * (n - i)) / (i + 1); return Math.round(c); };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   function newToy(i) { return { name: `Toy ${i + 1}`, minutes: 10, renewal_days: 2 }; }
@@ -275,12 +291,28 @@ object-position: center;
   }
 
   function setToyCount(n) {
-    n = Math.max(2, Math.min(limits.max_toys, Math.round(n) || 2));
+    n = Math.max(minToys(), Math.min(maxToys(), Math.round(n) || minToys()));
     $("numToys").value = n;
-    while (toys.length < n) toys.push(exampleToys[toys.length] ? { ...exampleToys[toys.length] } : newToy(toys.length));
-    toys.length = n;
+    $("numToys").min = minToys();
+    $("numToys").max = maxToys();
+    while (store.length < n) store.push(exampleToys[store.length] ? { ...exampleToys[store.length] } : newToy(store.length));
+    toys = store.slice(0, n);
     renderToyRows();
+    updatePerDayHints();
     updateDays();
+  }
+
+  function updatePerDayHints() {
+    const k = perDay();
+    const byK = limits.max_toys_by_toys_per_day;
+    const top = byK[2];
+    $("perDayHint").textContent = k === 2
+      ? `With 2 toys a day you can plan for up to ${maxToys()} toys. Choosing 3 or 4 a day lowers the limit (3 a day: up to ${byK[3]} toys, 4 a day: up to ${byK[4]} toys).`
+      : `With ${k} toys a day you can plan for up to ${maxToys()} toys. More toys per day means far more possible daily choices: ${top} toys give ${choose(top, 2).toLocaleString()} pairs, but ${choose(top, k).toLocaleString()} groups of ${k}. The learning agent has to store and try out every choice, so more toys would take too long and use too much memory.`;
+    const hidden = store.length - toys.length;
+    const note = $("hiddenToysNote");
+    note.hidden = !(hidden > 0 && toys.length === maxToys() && k !== 2);
+    note.textContent = `${hidden} more toy${hidden === 1 ? " is" : "s are"} saved but not used, because ${k} toys a day allows up to ${maxToys()} toys. Choose 2 toys a day to use ${hidden === 1 ? "it" : "them"} again.`;
   }
 
   function updateDays() {
@@ -290,7 +322,7 @@ object-position: center;
     slider.max = limits.max_days;
     if (+slider.value < lo) slider.value = lo;
     $("daysOut").textContent = slider.value;
-    $("daysHint").textContent = `${lo} to ${limits.max_days} days. ${lo} is the fewest days in which each of your ${toys.length} toys can be offered once.`;
+    $("daysHint").textContent = `${lo} to ${limits.max_days} days. ${lo} is the fewest days in which each of your ${toys.length} toys can be offered once, ${perDay()} a day.`;
     updateEpisodeCap();
   }
 
@@ -299,7 +331,7 @@ object-position: center;
     clearTimeout(capTimer);
     capTimer = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/episode-cap?toys=${toys.length}&days=${$("days").value}`);
+        const r = await fetch(`/api/episode-cap?toys=${toys.length}&days=${$("days").value}&per_day=${perDay()}`);
         const { max_episodes } = await r.json();
         $("episodes").max = max_episodes;
         $("episodesHint").textContent = `1 to ${max_episodes.toLocaleString()}. More episodes take longer and usually help Q-learning.`;
@@ -321,7 +353,7 @@ object-position: center;
     if (!(alpha > 0 && alpha <= 1)) {
       throw new Error("Learning rate (α) must be between 0.05 and 1.0.");
     }
-    return { toys, days: Number($("days").value), episodes, alpha };
+    return { toys, days: Number($("days").value), episodes, alpha, toys_per_day: perDay() };
   }
 
   async function run() {
@@ -363,7 +395,7 @@ object-position: center;
     const pct = opt.minutes > 0 ? ((100 * best.mean_minutes) / opt.minutes).toFixed(1) : "0.0";
     $("optimumShare").textContent = ` · ${best.name} reached ${pct}% of this ceiling`;
     $("optimumDesc").textContent = opt.description;
-    $("compareSub").textContent = `${d.toys.length} toys over ${d.days} days. All competing agents are blind to hidden toy parameters. Q-learning trained on ${d.episodes.toLocaleString()} episodes (α=${d.alpha}), ${d.q_seeds} separate runs (its bar shows the average, its rotation the best run). Random is the average of ${d.agents.find((a) => a.key === "random").runs} runs.`;
+    $("compareSub").textContent = `${d.toys.length} toys over ${d.days} days, ${d.toys_per_day} offered each day. All competing agents are blind to hidden toy parameters. Q-learning trained on ${d.episodes.toLocaleString()} episodes (α=${d.alpha}), ${d.q_seeds} separate runs (its bar shows the average, its rotation the best run). Random is the average of ${d.agents.find((a) => a.key === "random").runs} runs.`;
     renderTabs();
     renderCalendar();
     renderBar();
@@ -555,15 +587,15 @@ object-position: center;
 
   // ---------- wiring ----------
   $("numToys").addEventListener("change", (e) => setToyCount(Number(e.target.value)));
-  $("resetToys").addEventListener("click", () => { toys = []; setToyCount(exampleToys.length); });
+  $("resetToys").addEventListener("click", () => { store = []; setToyCount(exampleToys.length); });
+  $("perDay").addEventListener("change", () => setToyCount(Math.max(Number($("numToys").value), Math.min(store.length, maxToys()))));
   $("days").addEventListener("input", updateDays);
   $("run").addEventListener("click", run);
 
   fetch("/api/defaults").then((r) => r.json()).then((d) => {
     limits = d.limits;
     exampleToys = d.toys;
-    $("numToys").max = limits.max_toys;
-    $("numToys").title = `2 to ${limits.max_toys} toys`;
+    $("perDay").value = String(limits.default_toys_per_day || 2);
     setToyCount(exampleToys.length);
   });
 })();

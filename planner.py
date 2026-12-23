@@ -22,7 +22,13 @@ from baseline_agents import FixedRotationAgent, RandomAgent
 from q_learning_agent import QLearningConfig, infer_toy_played_flags, train_q_learning
 from toy_env import MAX_EPISODE_DAYS, TOYS, ToyRotationEnv, min_episode_days, validate_toys
 
-MAX_TOYS = 30
+# How many toys a parent may enter for each choice of toys offered per day.
+# The number of possible daily choices is C(toys, toys_per_day), which grows
+# very fast (30 toys: 435 pairs, 4,060 triples, 27,405 groups of four), and the
+# Q-table stores a value for every choice, so larger groups get a lower limit.
+MAX_TOYS_BY_TOYS_PER_DAY = {2: 30, 3: 20, 4: 12}
+DEFAULT_TOYS_PER_DAY = 2
+MAX_TOYS = MAX_TOYS_BY_TOYS_PER_DAY[DEFAULT_TOYS_PER_DAY]
 MAX_EPISODES = 10_000
 Q_SEEDS = (0, 1, 2)
 RANDOM_EVAL_EPISODES = 100
@@ -34,20 +40,45 @@ Q_MEMORY_BUDGET_BYTES = 800_000_000
 # Maximum DP state-action transitions allowed for exact fully-informed optimum.
 MAX_DP_WORK = 2_000_000
 
-AGENT_INFO = {
-    "q_learning": (
-        "Tabular Q-learning",
-        "Learns from trial and error over the training episodes, without knowing any toy settings or renewal cap.",
-    ),
-    "fixed": (
-        "Fixed rotation",
-        "Goes through your toys two at a time in order (toy 1+2, 3+4, ...) and then starts over, so every toy gets a turn.",
-    ),
-    "random": (
-        "Random",
-        f"Picks any pair at random each day (average of {RANDOM_EVAL_EPISODES} runs).",
-    ),
-}
+NUMBER_WORDS = {2: "two", 3: "three", 4: "four"}
+
+
+def _in_order_example(toys_per_day: int) -> str:
+    """'1+2, 3+4, ...' for pairs, '1+2+3, 4+5+6, ...' for triples, and so on."""
+    groups = ("+".join(str(g * toys_per_day + j + 1) for j in range(toys_per_day)) for g in range(2))
+    return ", ".join(groups) + ", ..."
+
+
+def agent_info(key: str, toys_per_day: int = DEFAULT_TOYS_PER_DAY) -> tuple[str, str]:
+    """Return the display name and description of an agent."""
+    word = NUMBER_WORDS.get(toys_per_day, str(toys_per_day))
+    if key == "q_learning":
+        return (
+            "Tabular Q-learning",
+            "Learns from trial and error over the training episodes, without knowing any toy settings or renewal cap.",
+        )
+    if key == "fixed":
+        return (
+            "Fixed rotation",
+            f"Goes through your toys {word} at a time in order (toy {_in_order_example(toys_per_day)}) "
+            "and then starts over, so every toy gets a turn.",
+        )
+    if key == "random":
+        group = "pair" if toys_per_day == 2 else f"{word} toys"
+        return (
+            "Random",
+            f"Picks any {group} at random each day (average of {RANDOM_EVAL_EPISODES} runs).",
+        )
+    raise KeyError(key)
+
+
+def max_toys_for(toys_per_day: int) -> int:
+    """Most toys allowed when `toys_per_day` toys are offered each day."""
+    try:
+        return MAX_TOYS_BY_TOYS_PER_DAY[int(toys_per_day)]
+    except KeyError:
+        allowed = ", ".join(str(k) for k in MAX_TOYS_BY_TOYS_PER_DAY)
+        raise ValueError(f"Toys per day must be one of {allowed}, got {toys_per_day}") from None
 
 
 def default_toys() -> list[dict[str, Any]]:
@@ -60,21 +91,24 @@ def default_toys() -> list[dict[str, Any]]:
 def limits() -> dict[str, Any]:
     return {
         "max_toys": MAX_TOYS,
+        "max_toys_by_toys_per_day": {str(k): v for k, v in MAX_TOYS_BY_TOYS_PER_DAY.items()},
+        "default_toys_per_day": DEFAULT_TOYS_PER_DAY,
         "max_days": MAX_EPISODE_DAYS,
         "max_episodes": MAX_EPISODES,
         "q_seeds": len(Q_SEEDS),
     }
 
 
-def max_episodes_for(num_toys: int, days: int) -> int:
+def max_episodes_for(num_toys: int, days: int, toys_per_day: int = DEFAULT_TOYS_PER_DAY) -> int:
     """Largest episode count whose worst-case Q-table fits the memory budget."""
-    per_episode = days * comb(num_toys, 2) * Q_TABLE_BYTES_PER_ENTRY
+    per_episode = days * comb(num_toys, toys_per_day) * Q_TABLE_BYTES_PER_ENTRY
     return max(1, min(MAX_EPISODES, Q_MEMORY_BUDGET_BYTES // per_episode))
 
 
 def compute_fully_informed_optimum(
     toys: Sequence[tuple[str, int | float, int]],
     days: int,
+    toys_per_day: int = DEFAULT_TOYS_PER_DAY,
 ) -> dict[str, Any]:
     """Compute the theoretical optimum for a fully-informed oracle algorithm.
 
@@ -83,31 +117,32 @@ def compute_fully_informed_optimum(
     state-space explosion, falls back to a mathematically valid upper bound
     computed from maximum per-toy play frequency over `days`.
     """
-    toy_tuples = validate_toys(toys)
+    toys_per_day = int(toys_per_day)
+    toy_tuples = validate_toys(toys, toys_per_day)
     days = int(days)
     num_toys = len(toy_tuples)
     play_mins = tuple(float(m) for _, m, _ in toy_tuples)
     renewals = tuple(int(r) for _, _, r in toy_tuples)
-    num_actions = comb(num_toys, 2)
+    num_actions = comb(num_toys, toys_per_day)
 
     state_space_per_day = prod(renewals)
     estimated_work = state_space_per_day * days * num_actions
 
     if num_toys <= 10 and estimated_work <= MAX_DP_WORK:
-        actions = tuple(combinations(range(num_toys), 2))
+        actions = tuple(frozenset(c) for c in combinations(range(num_toys), toys_per_day))
 
         @lru_cache(maxsize=None)
         def dp(counters: tuple[int, ...], rem: int) -> float:
             if rem == 0:
                 return 0.0
             best = 0.0
-            for a, b in actions:
+            for chosen in actions:
                 reward = 0.0
                 next_c = []
                 for i in range(num_toys):
                     ci = counters[i]
                     ri = renewals[i]
-                    if i == a or i == b:
+                    if i in chosen:
                         if ci >= ri:
                             reward += play_mins[i]
                             next_c.append(1)
@@ -135,13 +170,14 @@ def compute_fully_informed_optimum(
         }
 
     # Exact DP is intractable for large toy counts; compute a guaranteed upper bound.
-    # Each toy i can play at most 1 + (days - 1) // renewal_i times, and total plays <= 2 * days.
+    # Each toy i can play at most 1 + (days - 1) // renewal_i times, and total
+    # plays <= toys_per_day * days.
     slots: list[float] = []
     for mins, renewal in zip(play_mins, renewals):
         max_plays = 1 + (days - 1) // renewal
         slots.extend([mins] * max_plays)
     slots.sort(reverse=True)
-    upper_bound = float(sum(slots[: 2 * days]))
+    upper_bound = float(sum(slots[: toys_per_day * days]))
     return {
         "minutes": upper_bound,
         "per_day": round(upper_bound / days, 2),
@@ -163,9 +199,9 @@ def _run_traced(env: ToyRotationEnv, agent: Any) -> tuple[float, list[dict[str, 
     done = False
     while not done:
         action = int(agent.select_action(state))
-        pair = env.actions[action]
+        group = env.actions[action]
         next_state, reward, terminated, truncated, info = env.step(action)
-        played = infer_toy_played_flags(pair, next_state, info)
+        played = infer_toy_played_flags(group, next_state, info)
         total += float(reward)
         days.append(
             {
@@ -176,7 +212,7 @@ def _run_traced(env: ToyRotationEnv, agent: Any) -> tuple[float, list[dict[str, 
                         "name": env.toys[toy][0],
                         "minutes": env.toys[toy][1] if played[toy] else 0,
                     }
-                    for toy in pair
+                    for toy in group
                 ],
                 "minutes": float(reward),
                 "cumulative": total,
@@ -203,8 +239,9 @@ def _agent_result(
     scores: Sequence[float],
     days: list[dict[str, Any]],
     cumulative: Sequence[float],
+    toys_per_day: int = DEFAULT_TOYS_PER_DAY,
 ) -> dict[str, Any]:
-    name, description = AGENT_INFO[key]
+    name, description = agent_info(key, toys_per_day)
     return {
         "key": key,
         "name": name,
@@ -224,43 +261,55 @@ def plan_rotation(
     episodes: int,
     *,
     alpha: float = 0.5,
+    toys_per_day: int = DEFAULT_TOYS_PER_DAY,
     seeds: Sequence[int] = Q_SEEDS,
 ) -> dict[str, Any]:
     """Run every blind agent on the parent's toys and report the theoretical optimum separately.
 
     `toys` holds (name, play_minutes, renewal_days) tuples or dicts with the
-    keys name, minutes and renewal_days. Raises ValueError for bad input.
+    keys name, minutes and renewal_days. `toys_per_day` (2, 3 or 4) is how
+    many toys are offered each day, the same for the whole plan. Raises
+    ValueError for bad input.
     """
     started = time.perf_counter()
+    toys_per_day = int(toys_per_day)
+    max_toys = max_toys_for(toys_per_day)
     toy_tuples = validate_toys(
-        (t["name"], t["minutes"], t["renewal_days"]) if isinstance(t, dict) else t
-        for t in toys
+        (
+            (t["name"], t["minutes"], t["renewal_days"]) if isinstance(t, dict) else t
+            for t in toys
+        ),
+        toys_per_day,
     )
     num_toys = len(toy_tuples)
-    if num_toys > MAX_TOYS:
-        raise ValueError(f"At most {MAX_TOYS} toys are supported, got {num_toys}")
+    if num_toys > max_toys:
+        raise ValueError(
+            f"With {toys_per_day} toys per day at most {max_toys} toys are supported, "
+            f"got {num_toys}"
+        )
     days = int(days)
-    min_days = min_episode_days(num_toys)
+    min_days = min_episode_days(num_toys, toys_per_day)
     if not (min_days <= days <= MAX_EPISODE_DAYS):
         raise ValueError(
-            f"With {num_toys} toys the number of days must be between "
-            f"{min_days} and {MAX_EPISODE_DAYS}, got {days}"
+            f"With {num_toys} toys and {toys_per_day} per day the number of days must be "
+            f"between {min_days} and {MAX_EPISODE_DAYS}, got {days}"
         )
     episodes = int(episodes)
     if not (1 <= episodes <= MAX_EPISODES):
         raise ValueError(f"Episodes must be between 1 and {MAX_EPISODES}, got {episodes}")
-    episode_cap = max_episodes_for(num_toys, days)
+    episode_cap = max_episodes_for(num_toys, days, toys_per_day)
     if episodes > episode_cap:
         raise ValueError(
-            f"{episodes} episodes with {num_toys} toys over {days} days could need more "
-            f"memory than allowed. Use at most {episode_cap} episodes, fewer toys or fewer days."
+            f"{episodes} episodes with {num_toys} toys ({toys_per_day} per day) over {days} days "
+            f"could need more memory than allowed. Use at most {episode_cap} episodes, "
+            "fewer toys, fewer toys per day or fewer days."
         )
     alpha = float(alpha)
     if not (0.0 < alpha <= 1.0):
         raise ValueError(f"Learning rate (alpha) must be in (0, 1], got {alpha}")
 
     def make_env() -> ToyRotationEnv:
-        return ToyRotationEnv(episode_days=days, toys=toy_tuples)
+        return ToyRotationEnv(episode_days=days, toys=toy_tuples, toys_per_day=toys_per_day)
 
     env = make_env()
     results: list[dict[str, Any]] = []
@@ -277,12 +326,16 @@ def plan_rotation(
             q_best = (score, trace)
         del trained
     results.append(
-        _agent_result("q_learning", q_scores, q_best[1], [d["cumulative"] for d in q_best[1]])
+        _agent_result(
+            "q_learning", q_scores, q_best[1], [d["cumulative"] for d in q_best[1]], toys_per_day
+        )
     )
 
     fixed_score, fixed_trace = _run_traced(env, FixedRotationAgent(env))
     results.append(
-        _agent_result("fixed", [fixed_score], fixed_trace, [d["cumulative"] for d in fixed_trace])
+        _agent_result(
+            "fixed", [fixed_score], fixed_trace, [d["cumulative"] for d in fixed_trace], toys_per_day
+        )
     )
 
     random_agent = RandomAgent(env, seed=42)
@@ -292,17 +345,20 @@ def plan_rotation(
         [[d["cumulative"] for d in trace] for _, trace in random_runs], axis=0
     )
     median_run = sorted(random_runs, key=lambda run: run[0])[len(random_runs) // 2]
-    results.append(_agent_result("random", random_scores, median_run[1], random_cumulative))
+    results.append(
+        _agent_result("random", random_scores, median_run[1], random_cumulative, toys_per_day)
+    )
 
     best = max(results, key=lambda r: r["mean_minutes"])
     training_curve = _downsample(np.mean(histories, axis=0))
-    theoretical_optimum = compute_fully_informed_optimum(toy_tuples, days)
+    theoretical_optimum = compute_fully_informed_optimum(toy_tuples, days, toys_per_day)
 
     return {
         "toys": [
             {"name": n, "minutes": m, "renewal_days": r} for n, m, r in toy_tuples
         ],
         "days": days,
+        "toys_per_day": toys_per_day,
         "episodes": episodes,
         "alpha": alpha,
         "q_seeds": len(seeds),

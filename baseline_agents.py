@@ -1,5 +1,6 @@
 """Baseline agents for the ToyCycle rotation experiment."""
 
+from math import lcm
 from random import Random
 
 
@@ -8,26 +9,27 @@ from random import Random
 FIXED_ROTATION = ((0, 1), (2, 3), (0, 4), (1, 2), (3, 4))
 
 
-def ring_rotation(num_toys):
-    """Pair toys sequentially around a cyclic queue without consecutive overlap (for n >= 4).
+def ring_rotation(num_toys, toys_per_day=2):
+    """Offer toys `toys_per_day` at a time in order around a cyclic queue.
 
-    For even `num_toys`, partitions toys into `num_toys // 2` disjoint pairs per cycle.
-    For odd `num_toys`, cycles through two passes (`num_toys` days) so each toy appears
-    twice per cycle. For the five default toys this is exactly FIXED_ROTATION.
+    The queue 0, 1, ..., n-1, 0, 1, ... is cut into consecutive groups of
+    `toys_per_day`, and the cycle ends when the queue is back at toy 0, after
+    lcm(n, k) / k days. Each toy appears lcm(n, k) / n times per cycle, and when
+    n >= 2k no toy is offered two days in a row. For two toys a day: even n
+    gives the disjoint pairs (0,1), (2,3), ...; odd n takes two passes. For the
+    five default toys this is exactly FIXED_ROTATION.
     """
-    if num_toys == 2:
-        return ((0, 1),)
-    if num_toys % 2 == 0:
-        return tuple((2 * k, 2 * k + 1) for k in range(num_toys // 2))
-    stream = [i % num_toys for i in range(2 * num_toys)]
+    if not (1 <= toys_per_day <= num_toys):
+        raise ValueError(f"toys_per_day must be between 1 and {num_toys}, got {toys_per_day}")
+    cycle_days = lcm(num_toys, toys_per_day) // toys_per_day
     return tuple(
-        tuple(sorted((stream[2 * k], stream[2 * k + 1])))
-        for k in range(num_toys)
+        tuple(sorted((day * toys_per_day + j) % num_toys for j in range(toys_per_day)))
+        for day in range(cycle_days)
     )
 
 
 class RandomAgent:
-    """Choose uniformly from all toy pairs on each day."""
+    """Choose uniformly from all toy groups on each day."""
 
     def __init__(self, env, *, seed=None):
         self._num_actions = env.action_space.n
@@ -42,8 +44,8 @@ class FixedRotationAgent:
 
     def __init__(self, env):
         self._episode_days = env.episode_days
-        rotation = ring_rotation(len(env.toys))
-        self._rotation_actions = tuple(env.actions.index(pair) for pair in rotation)
+        rotation = ring_rotation(len(env.toys), getattr(env, "toys_per_day", 2))
+        self._rotation_actions = tuple(env.actions.index(group) for group in rotation)
 
     def select_action(self, state):
         decisions_remaining = state[-1]

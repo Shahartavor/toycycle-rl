@@ -20,11 +20,11 @@ EpsilonSchedule = Literal["linear", "exponential"]
 EnvFactory = Callable[[], Any]
 
 
-def default_action_mapping(num_toys: int = 5) -> dict[str, list[int]]:
-    """Return the lexicographic action-ID -> toy-pair mapping."""
+def default_action_mapping(num_toys: int = 5, toys_per_day: int = 2) -> dict[str, list[int]]:
+    """Return the lexicographic action-ID -> toy-group mapping (pairs by default)."""
     return {
-        str(idx): [pair[0], pair[1]]
-        for idx, pair in enumerate(combinations(range(num_toys), 2))
+        str(idx): list(group)
+        for idx, group in enumerate(combinations(range(num_toys), toys_per_day))
     }
 
 
@@ -43,7 +43,7 @@ def normalize_state(raw_obs: State, clock_cap: int | None = None) -> State:
 
 
 def infer_toy_played_flags(
-    chosen_pair: tuple[int, int],
+    chosen_pair: tuple[int, ...],
     next_raw_obs: State,
     info: dict[str, Any] | None = None,
 ) -> dict[int, bool]:
@@ -60,11 +60,11 @@ def infer_toy_played_flags(
 
 
 def infer_zero_minute_selections(
-    chosen_pair: tuple[int, int],
+    chosen_pair: tuple[int, ...],
     next_raw_obs: State,
     info: dict[str, Any] | None = None,
 ) -> int:
-    """Count how many of the two selected toys yielded zero play minutes."""
+    """Count how many of the selected toys yielded zero play minutes."""
     played = infer_toy_played_flags(chosen_pair, next_raw_obs, info)
     return sum(1 for did_play in played.values() if not did_play)
 
@@ -172,10 +172,12 @@ class QLearningAgent:
         *,
         num_actions: int = 10,
         num_toys: int = 5,
+        toys_per_day: int = 2,
     ) -> None:
         self.config: QLearningConfig = QLearningConfig() if config is None else config
         self.num_actions: int = int(num_actions)
         self.num_toys: int = int(num_toys)
+        self.toys_per_day: int = int(toys_per_day)
         self._rng: np.random.Generator = np.random.default_rng(self.config.seed)
         self._q_table: dict[State, np.ndarray] = {}
         self._visit_counts: dict[State, np.ndarray] = {}
@@ -342,7 +344,8 @@ class QLearningAgent:
             "format_version": 1,
             "num_toys": self.num_toys,
             "num_actions": self.num_actions,
-            "action_mapping": default_action_mapping(self.num_toys),
+            "toys_per_day": self.toys_per_day,
+            "action_mapping": default_action_mapping(self.num_toys, self.toys_per_day),
             "state_definition": {
                 "fields": [f"c{i}" for i in range(self.num_toys)] + ["decisions_remaining"],
                 "episode_days": int(episode_days),
@@ -374,11 +377,18 @@ class QLearningAgent:
             metadata = json.loads(str(data["metadata_json"].item()))
             num_toys = int(metadata["num_toys"])
             num_actions = int(metadata["num_actions"])
-            if metadata.get("action_mapping") != default_action_mapping(num_toys):
+            # Files saved before toys_per_day existed always used pairs.
+            toys_per_day = int(metadata.get("toys_per_day", 2))
+            if metadata.get("action_mapping") != default_action_mapping(num_toys, toys_per_day):
                 raise ValueError("Saved action_mapping does not match ToyRotationEnv.")
 
             config = QLearningConfig.from_dict(metadata["config"])
-            agent = cls(config=config, num_actions=num_actions, num_toys=num_toys)
+            agent = cls(
+                config=config,
+                num_actions=num_actions,
+                num_toys=num_toys,
+                toys_per_day=toys_per_day,
+            )
             agent.episodes_trained = int(metadata.get("episodes_trained", 0))
 
             states_arr = data["states"]
@@ -436,9 +446,12 @@ def train_q_learning(
     num_actions = int(env.action_space.n)
     num_toys = len(env.observation_space) - 1
     episode_days = int(getattr(env, "episode_days", 28))
+    toys_per_day = int(getattr(env, "toys_per_day", 2))
     actions = tuple(env.actions)
 
-    agent = QLearningAgent(config=cfg, num_actions=num_actions, num_toys=num_toys)
+    agent = QLearningAgent(
+        config=cfg, num_actions=num_actions, num_toys=num_toys, toys_per_day=toys_per_day
+    )
     history: list[TrainingEpisodeLog] = []
 
     for ep_idx in range(cfg.episodes):

@@ -12,7 +12,14 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
-from planner import default_toys, limits, max_episodes_for, plan_rotation
+from planner import (
+    DEFAULT_TOYS_PER_DAY,
+    default_toys,
+    limits,
+    max_episodes_for,
+    max_toys_for,
+    plan_rotation,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -34,11 +41,13 @@ def episode_cap():
     try:
         toys = int(request.args["toys"])
         days = int(request.args["days"])
+        per_day = int(request.args.get("per_day", DEFAULT_TOYS_PER_DAY))
+        max_toys_for(per_day)
     except (KeyError, ValueError):
-        return jsonify({"error": "toys and days are required integers"}), 400
-    if toys < 2 or days < 1:
-        return jsonify({"error": "toys must be >= 2 and days >= 1"}), 400
-    return jsonify({"max_episodes": max_episodes_for(toys, days)})
+        return jsonify({"error": "toys and days are required integers, per_day must be 2, 3 or 4"}), 400
+    if toys < max(2, per_day) or days < 1:
+        return jsonify({"error": "toys must be at least per_day (and >= 2), days >= 1"}), 400
+    return jsonify({"max_episodes": max_episodes_for(toys, days, per_day)})
 
 
 @app.post("/api/plan")
@@ -50,6 +59,7 @@ def plan():
             payload.get("days", 0),
             payload.get("episodes", 0),
             alpha=payload.get("alpha", 0.5),
+            toys_per_day=payload.get("toys_per_day", DEFAULT_TOYS_PER_DAY),
         )
     except (KeyError, TypeError, ValueError) as exc:
         return jsonify({"error": str(exc)}), 400

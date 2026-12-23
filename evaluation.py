@@ -28,7 +28,7 @@ class TraceStep:
     step: int
     state: State
     action_id: int
-    chosen_pair: tuple[int, int]
+    chosen_pair: tuple[int, ...]
     toy_outcomes: str
     zero_minute_selections: int
     total_reward: float
@@ -48,7 +48,7 @@ class EpisodeEvaluationResult:
 
 
 def _format_toy_outcomes(
-    chosen_pair: tuple[int, int],
+    chosen_pair: tuple[int, ...],
     next_state: State,
     info: dict[str, Any] | None,
 ) -> tuple[str, int]:
@@ -102,7 +102,7 @@ def evaluate_agent_episode(
                 step=step_num,
                 state=tuple(int(x) for x in state),
                 action_id=action_id,
-                chosen_pair=(chosen_pair[0], chosen_pair[1]),
+                chosen_pair=tuple(chosen_pair),
                 toy_outcomes=outcomes_text,
                 zero_minute_selections=step_zeros,
                 total_reward=reward_f,
