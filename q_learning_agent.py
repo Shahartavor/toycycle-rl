@@ -117,6 +117,7 @@ class QLearningConfig:
         if self.epsilon_schedule == "linear":
             if self.episodes <= 1:
                 return float(self.epsilon_start)
+            # choosing epsilon 1.0 → 0.05, linear.
             frac = min(1.0, episode_index / (self.episodes - 1))
             return float(self.epsilon_start + frac * (self.epsilon_end - self.epsilon_start))
         return float(max(self.epsilon_end, self.epsilon_start * (self.epsilon_decay**episode_index)))
