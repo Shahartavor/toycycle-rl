@@ -1,100 +1,54 @@
 <img width="700" height="380" alt="Bright toy car on ToyCycle banner" src="https://github.com/user-attachments/assets/241b3c23-5f7b-4dff-9bdb-0f225abfe669" />
 
-**ToyCycle RL** is a reinforcement learning project about choosing which toy to offer next to a kid in a virtual playroom.\
-Toys become less interesting with repeated play and can become more interesting again after a break.\
-**The goal** is to keep the kid engaged across multiple play sessions.
+**ToyCycle RL** is a reinforcement learning project about choosing which toys to offer a kid each day.
+Toys become less interesting with repeated play and interesting again after a break.
+**The goal** is to keep the kid engaged across many days.
 
-The project started with a fixed set of 5 toys and is now generalized: parents can enter **their own toys**
-(2–30 toys, as many kids have 20+), choose the **number of days** and the **number of training episodes**, and
-get the **best day-by-day rotation** together with **graphs comparing the agents**, through a local website.
+Parents enter their own toys (2–30), the number of days and the number of training episodes, and a
+local website shows the best day-by-day rotation and graphs comparing the agents.
 
 ### Research question
 Can tabular Q-learning achieve more simulated playtime over X days than a fixed rotation or random toy-pair selection?
 
 ### The model
-- Each toy has a **name**, a **playtime** (minutes of play when ready) and **renewal days**
-  (days before it feels new again; minimum 1 day).
-- Every day the agent offers **two toys**. A toy earns its playtime only if its elapsed-day counter has reached its renewal period (or it has not yet been played this episode); otherwise it earns 0 minutes that day.
-- **State representation (no hidden upper bound):** `(c_0, ..., c_{n-1}, decisions_remaining)`. A value of `0` in a toy's position means it has never produced play this episode (ready); after positive play its counter becomes `1` on the next day and increments by `1` each day without a hidden renewal cap. Zero-minute play does not reset the counter.
-- An episode is X days. The total minutes over the episode is the score.
-- With *n* toys there are *n·(n−1)/2* possible pairs (10 for 5 toys, 190 for 20 toys, 435 for 30 toys).
+- Each toy has a **playtime** (minutes when it feels new) and **renewal days** (days until it feels new again).
+- Each day the agent offers **two toys**. A toy earns its playtime only if it is new or has renewed.
+- The score is the total minutes over the X days.
 
-### Competing Agents (All Blind to Hidden Toy Parameters)
-| Agent | How it chooses | Knows the toy settings? |
-|---|---|---|
-| **Tabular Q-learning** | Learns from trial and error during training (no renewal cap assumed), then plays greedily (ε = 0). | No |
-| **Fixed rotation** | Goes through the toys two at a time in order and then starts over, so a toy is never offered two days in a row. Even number of toys: 1+2, 3+4, … (each toy once per cycle of toys ÷ 2 days). Odd number: wraps around, e.g. 5 toys → 1+2, 3+4, 5+1, 2+3, 4+5 (each toy twice per 5-day cycle). | No |
-| **Random** | A random pair each day. | No |
+### Agents
+None of the agents knows the toy settings.
 
-### Separate Reference Ceiling (Fully-Informed Oracle)
-To contextualize how close the blind agents get to the theoretical maximum, the planner and experiment reports separately display the **Theoretical Optimum** achievable by a fully-informed algorithm that knows all hidden toy parameters in advance:
-- For small toy sets (such as the 5 default toys), computed exactly via **Dynamic Programming** (e.g., **455 minutes** over 28 days, **648 minutes** over 40 days).
-- For large toy sets where exact DP is computationally intractable due to exponential state-space growth, reported as a guaranteed mathematical upper bound.
+| Agent | How it chooses |
+|---|---|
+| **Tabular Q-learning** | Learns by trial and error during training, then always picks its best-known pair. |
+| **Fixed rotation** | Goes through the toys two at a time in order (1+2, 3+4, …) and starts over. |
+| **Random** | A random pair each day. |
 
-This reference ceiling is shown separately and is **not** a competing agent.
+As a reference ceiling (not an agent), the results also show the **theoretical optimum**: exact for small
+toy sets (455 minutes for the 5 default toys over 28 days), an upper bound for large ones.
 
 ### Website for parents
 ```bash
 python3 app.py            # then open http://127.0.0.1:8000
 ```
-Use `python3 app.py --port 8080` if port 8000 is busy. Stop the server with Ctrl+C.
-
-1. **Your toys:** set the number of toys (2–30), then each toy's name, playtime and renewal days.
-   The table starts with the 5 example toys.
-2. **Plan settings:**
-   - **Number of days:** from the minimum to 40. The minimum is ⌈toys / 2⌉, the fewest days in which
-     every toy can be offered at least once (for example 11 days for 22 toys).
-   - **Training episodes:** how long Q-learning trains.
-3. **Results:**
-   - the best blind strategy, its total playtime, its average per day, and a separate reference box showing the fully-informed theoretical optimum;
-   - the rotation as a day-by-day calendar, with tabs to view every agent's plan;
-   - a bar chart of total playtime per agent and a line chart of playtime added up by day;
-   - the Q-learning training curve, with the baselines and theoretical ceiling as reference lines;
-   - a table with the numbers.
-
-Q-learning is trained 3 times with different seeds. Its score is the average of the 3 runs, and its
-rotation comes from the best run. Random is the average of 100 runs.
-
-**Limits:** the Q-table grows with toys² × days × episodes. To keep it under about 800 MB, the number of
-episodes is capped for large inputs, and the site shows the cap (for example 2,873 episodes for
-30 toys over 40 days, and 7,215 for 22 toys over 30 days). The absolute maximum is 10,000 episodes.
+- **Days:** from ⌈toys / 2⌉ (so every toy can be offered once) up to 40.
+- **Episodes:** capped for large inputs to keep memory under ~800 MB; the site shows the cap.
+- **Results:** the best rotation as a calendar, playtime charts for all agents, and the Q-learning training curve.
 
 ### Project structure
-- `toy_env.py`: Gymnasium `ToyRotationEnv` simulator (28-day default episode, custom toy lists via `toys=[(name, playtime, renewal_days), ...]`).
-- `baseline_agents.py`: `RandomAgent` and `FixedRotationAgent` (in-order pairs without back-to-back repeats, for any number of toys).
-- `q_learning_agent.py`: Tabular Q-learning agent implemented from scratch with NumPy (`gamma=1.0`, zero init, no hidden renewal cap, epsilon-greedy with seeded tie-breaking, non-bootstrapping terminal update, `.npz` save/load, read-only `GreedyQPolicy` for evaluation).
-- `planner.py`: Runs the blind agents on a parent's toys, computes the separate fully-informed theoretical optimum, and returns the comparison and training curve.
-- `app.py`: Flask server for the website (`/api/defaults`, `/api/episode-cap`, `/api/plan`).
-- `static/index.html`: The website page (form, rotation calendar, optimum reference callout, and charts).
-- `evaluation.py`: Evaluation helpers, step-by-step rotation trace CSV export, and summary CSV/JSON export.
-- `plotting.py`: Training curve and RL-vs-baselines comparison plots (500 / 1,000 / 2,000 / 3,000 episodes).
-- `experiments.py`: Multi-seed, multi-budget training and comparison runner.
-- `main.py`: Quick CLI runner comparing `FixedRotationAgent`, `RandomAgent`, and `QLearningAgent` alongside the theoretical optimum reference.
-- `tests/test_q_learning_integration.py` & `tests/test_planner.py`: Automated tests.
+- `toy_env.py`: Gymnasium environment (`ToyRotationEnv`), with the 5 default toys or your own.
+- `baseline_agents.py`: Fixed rotation and Random agents.
+- `q_learning_agent.py`: Tabular Q-learning agent, written from scratch with NumPy.
+- `planner.py`: Runs all agents on a parent's toys and computes the theoretical optimum.
+- `app.py`, `static/`: The website.
+- `evaluation.py`, `plotting.py`, `experiments.py`, `main.py`: Evaluation, plots and command-line runners.
+- `tests/`: Automated tests.
 
 ### Usage
-
-**Install dependencies** (gymnasium, numpy, matplotlib, pytest, flask)
 ```bash
-python3 -m pip install -r requirements.txt
-```
-
-**Run the website**
-```bash
-python3 app.py
-```
-
-**Run baselines, Tabular Q-learning, and theoretical optimum reference**
-```bash
-python3 main.py --episode-days 28
-```
-
-**Generate 500 / 1,000 / 2,000 / 3,000-episode comparison graphs**
-```bash
+python3 -m pip install -r requirements.txt   # install dependencies
+python3 app.py                               # run the website
+python3 main.py --episode-days 28            # compare the agents in the terminal
 python3 experiments.py --episode-days 28 --budgets 500 1000 2000 3000 --seeds 0 1 2 3 4 --output-dir outputs/budget_comparison
-```
-
-**Run automated tests**
-```bash
-python3 -m pytest -v
+python3 -m pytest -v                         # run the tests
 ```
