@@ -1,0 +1,10 @@
+toys,toys_per_day,days,episodes,q_learning_gamma,linear_gamma,q_learning_mean,q_learning_min,q_learning_max,fixed,random_mean,optimum,optimum_type,q_learning_pct_of_optimum,fixed_pct_of_optimum,linear_mean,linear_min,linear_max,linear_pct_of_optimum,winner
+5,2,28,10000,1.0,0.5,414.3,406.0,423.0,362.0,310.2,455.0,exact,91.1,79.6,448.0,448.0,448.0,98.5,Linear Q-learning (per toy)
+5,3,28,10000,1.0,0.5,523.7,522.0,525.0,421.0,403.3,537.0,exact,97.5,78.4,527.0,527.0,527.0,98.1,Linear Q-learning (per toy)
+5,4,28,10000,1.0,0.5,542.0,542.0,542.0,458.0,481.1,542.0,exact,100.0,84.5,542.0,542.0,542.0,100.0,Tie
+8,2,28,10000,1.0,0.5,403.7,387.0,413.0,476.0,340.5,526.0,exact,76.7,90.5,511.0,511.0,511.0,97.1,Linear Q-learning (per toy)
+8,3,28,10000,1.0,0.5,505.3,493.0,515.0,543.0,449.7,690.0,exact,73.2,78.7,671.0,670.0,673.0,97.2,Linear Q-learning (per toy)
+8,4,28,10000,1.0,0.5,587.0,560.0,603.0,672.0,543.9,793.0,upper bound,74.0,84.7,760.0,760.0,760.0,95.8,Linear Q-learning (per toy)
+10,3,28,10000,1.0,0.5,543.0,505.0,565.0,628.0,495.5,771.0,upper bound,70.4,81.5,744.3,744.0,745.0,96.5,Linear Q-learning (per toy)
+10,4,20,10000,1.0,0.5,476.7,448.0,493.0,500.0,429.2,656.0,upper bound,72.7,76.2,626.7,623.0,634.0,95.5,Linear Q-learning (per toy)
+12,3,20,10000,1.0,0.5,406.0,380.0,426.0,474.0,359.5,550.0,upper bound,73.8,86.2,539.7,535.0,542.0,98.1,Linear Q-learning (per toy)

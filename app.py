@@ -59,6 +59,7 @@ def plan():
             payload.get("days", 0),
             payload.get("episodes", 0),
             alpha=payload.get("alpha", 0.5),
+            gamma=payload.get("gamma", 1.0),
             toys_per_day=payload.get("toys_per_day", DEFAULT_TOYS_PER_DAY),
         )
     except (KeyError, TypeError, ValueError) as exc:

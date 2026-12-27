@@ -2,7 +2,8 @@
 
 This is the engine behind the web app (app.py). Given the parent's toys,
 the number of days and the number of Q-learning training episodes, it runs
-Tabular Q-learning, Fixed rotation, and Random on the same ToyRotationEnv
+Tabular Q-learning, Linear Q-learning (one small table per toy, see
+per_toy_agent.py), Fixed rotation, and Random on the same ToyRotationEnv
 (none of which inspect the hidden toy settings) and separately reports the
 theoretical optimum achievable by a fully-informed oracle algorithm.
 """
@@ -19,6 +20,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from baseline_agents import FixedRotationAgent, RandomAgent
+from per_toy_agent import train_per_toy
 from q_learning_agent import QLearningConfig, infer_toy_played_flags, train_q_learning
 from toy_env import MAX_EPISODE_DAYS, TOYS, ToyRotationEnv, min_episode_days, validate_toys
 
@@ -56,6 +58,13 @@ def agent_info(key: str, toys_per_day: int = DEFAULT_TOYS_PER_DAY) -> tuple[str,
         return (
             "Tabular Q-learning",
             "Learns from trial and error over the training episodes, without knowing any toy settings or renewal cap.",
+        )
+    if key == "linear":
+        return (
+            "Linear Q-learning (per toy)",
+            "Learns one small score per toy for how many days it has rested, and adds the scores of "
+            "the toys it offers. What it learns about a toy is shared across all situations, so it "
+            "copes with many toys. It does not know any toy settings either.",
         )
     if key == "fixed":
         return (
@@ -261,6 +270,7 @@ def plan_rotation(
     episodes: int,
     *,
     alpha: float = 0.5,
+    gamma: float = 1.0,
     toys_per_day: int = DEFAULT_TOYS_PER_DAY,
     seeds: Sequence[int] = Q_SEEDS,
 ) -> dict[str, Any]:
@@ -268,7 +278,9 @@ def plan_rotation(
 
     `toys` holds (name, play_minutes, renewal_days) tuples or dicts with the
     keys name, minutes and renewal_days. `toys_per_day` (2, 3 or 4) is how
-    many toys are offered each day, the same for the whole plan. Raises
+    many toys are offered each day, the same for the whole plan. `alpha` is the
+    tabular agent's learning rate; `gamma` (0 to 1) is the discount factor of both
+    learning agents, 1.0 by default (every remaining day counts fully). Raises
     ValueError for bad input.
     """
     started = time.perf_counter()
@@ -307,6 +319,9 @@ def plan_rotation(
     alpha = float(alpha)
     if not (0.0 < alpha <= 1.0):
         raise ValueError(f"Learning rate (alpha) must be in (0, 1], got {alpha}")
+    gamma = float(gamma)
+    if not (0.0 <= gamma <= 1.0):
+        raise ValueError(f"Discount factor (gamma) must be between 0 and 1, got {gamma}")
 
     def make_env() -> ToyRotationEnv:
         return ToyRotationEnv(episode_days=days, toys=toy_tuples, toys_per_day=toys_per_day)
@@ -317,7 +332,9 @@ def plan_rotation(
     # Q-learning: trained with clock_cap=None (no hidden renewal upper bound).
     q_scores, q_best, histories = [], None, []
     for seed in seeds:
-        cfg = QLearningConfig(episodes=episodes, alpha=alpha, seed=int(seed), clock_cap=None)
+        cfg = QLearningConfig(
+            episodes=episodes, alpha=alpha, gamma=gamma, seed=int(seed), clock_cap=None
+        )
         trained = train_q_learning(make_env, config=cfg)
         histories.append([h.episode_return for h in trained.history])
         score, trace = _run_traced(env, trained.agent.as_greedy_policy(tie_break_seed=42))
@@ -328,6 +345,21 @@ def plan_rotation(
     results.append(
         _agent_result(
             "q_learning", q_scores, q_best[1], [d["cumulative"] for d in q_best[1]], toys_per_day
+        )
+    )
+
+    # Linear Q-learning: same seeds, episodes and gamma; keeps its own learning rate.
+    lin_scores, lin_best, lin_histories = [], None, []
+    for seed in seeds:
+        lin_agent = train_per_toy(make_env, episodes=episodes, gamma=gamma, seed=int(seed))
+        lin_histories.append(lin_agent.episode_returns)
+        score, trace = _run_traced(env, lin_agent)
+        lin_scores.append(score)
+        if lin_best is None or score > lin_best[0]:
+            lin_best = (score, trace)
+    results.append(
+        _agent_result(
+            "linear", lin_scores, lin_best[1], [d["cumulative"] for d in lin_best[1]], toys_per_day
         )
     )
 
@@ -351,6 +383,7 @@ def plan_rotation(
 
     best = max(results, key=lambda r: r["mean_minutes"])
     training_curve = _downsample(np.mean(histories, axis=0))
+    linear_training_curve = _downsample(np.mean(lin_histories, axis=0))
     theoretical_optimum = compute_fully_informed_optimum(toy_tuples, days, toys_per_day)
 
     return {
@@ -361,10 +394,12 @@ def plan_rotation(
         "toys_per_day": toys_per_day,
         "episodes": episodes,
         "alpha": alpha,
+        "gamma": gamma,
         "q_seeds": len(seeds),
         "agents": results,
         "best": best["key"],
         "theoretical_optimum": theoretical_optimum,
         "training_curve": training_curve,
+        "linear_training_curve": linear_training_curve,
         "seconds": round(time.perf_counter() - started, 2),
     }

@@ -91,7 +91,7 @@ def test_fully_informed_optimum_exact_dp_and_large_upper_bound() -> None:
 def test_plan_rotation_with_many_toys_excludes_greedy_and_includes_optimum() -> None:
     result = plan_rotation(MANY_TOYS, days=15, episodes=30, seeds=(0, 1))
     keys = [a["key"] for a in result["agents"]]
-    assert keys == ["q_learning", "fixed", "random"]
+    assert keys == ["q_learning", "linear", "fixed", "random"]
     assert "theoretical_optimum" in result
     assert result["theoretical_optimum"]["minutes"] >= max(
         a["mean_minutes"] for a in result["agents"]
@@ -134,7 +134,7 @@ def test_web_api_plan_and_errors() -> None:
     )
     assert ok.status_code == 200
     payload = ok.get_json()
-    assert payload["best"] in {"q_learning", "fixed", "random"}
+    assert payload["best"] in {"q_learning", "linear", "fixed", "random"}
     assert payload["alpha"] == pytest.approx(0.7)
     assert payload["theoretical_optimum"]["exact"] is True
 
@@ -149,3 +149,19 @@ def test_web_api_plan_and_errors() -> None:
 
     assert client.get("/").status_code == 200
     assert client.get("/api/episode-cap?toys=20&days=40").get_json()["max_episodes"] >= 1
+
+
+def test_plan_rejects_gamma_out_of_range():
+    for bad in (-0.1, 1.5):
+        with pytest.raises(ValueError, match="gamma"):
+            plan_rotation(TOYS, 7, 20, gamma=bad)
+
+
+def test_plan_includes_linear_agent_and_gamma_for_any_toys_per_day():
+    for per_day in (2, 3, 4):
+        result = plan_rotation(TOYS, 7, 30, gamma=0.5, toys_per_day=per_day, seeds=(0,))
+        assert result["gamma"] == 0.5
+        linear = next(a for a in result["agents"] if a["key"] == "linear")
+        assert len(linear["rotation"]) == 7
+        assert all(len(day["toys"]) == per_day for day in linear["rotation"])
+        assert len(result["linear_training_curve"]) == 30

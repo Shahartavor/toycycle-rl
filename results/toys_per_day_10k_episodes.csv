@@ -1,0 +1,10 @@
+toys,toys_per_day,days,episodes,q_learning_mean,q_learning_min,q_learning_max,fixed,random_mean,optimum,optimum_type,q_learning_pct_of_optimum,fixed_pct_of_optimum,linear_mean,linear_min,linear_max,linear_pct_of_optimum,winner
+5,2,28,10000,414.3,406.0,423.0,362.0,310.2,455.0,exact,91.1,79.6,448.0,448.0,448.0,98.5,Linear Q-learning (per toy)
+5,3,28,10000,523.7,522.0,525.0,421.0,403.3,537.0,exact,97.5,78.4,389.0,385.0,396.0,72.4,Tabular Q-learning
+5,4,28,10000,542.0,542.0,542.0,458.0,481.1,542.0,exact,100.0,84.5,491.0,449.0,518.0,90.6,Tabular Q-learning
+8,2,28,10000,403.7,387.0,413.0,476.0,340.5,526.0,exact,76.7,90.5,487.3,469.0,500.0,92.6,Linear Q-learning (per toy)
+8,3,28,10000,505.3,493.0,515.0,543.0,449.7,690.0,exact,73.2,78.7,418.3,331.0,508.0,60.6,Fixed rotation
+8,4,28,10000,587.0,560.0,603.0,672.0,543.9,793.0,upper bound,74.0,84.7,571.3,525.0,618.0,72.0,Fixed rotation
+10,3,28,10000,543.0,505.0,565.0,628.0,495.5,771.0,upper bound,70.4,81.5,509.7,465.0,551.0,66.1,Fixed rotation
+10,4,20,10000,476.7,448.0,493.0,500.0,429.2,656.0,upper bound,72.7,76.2,417.7,399.0,434.0,63.7,Fixed rotation
+12,3,20,10000,406.0,380.0,426.0,474.0,359.5,550.0,upper bound,73.8,86.2,364.7,331.0,385.0,66.3,Fixed rotation
