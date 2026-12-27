@@ -39,7 +39,7 @@ python3 app.py            # then open http://127.0.0.1:8000
   very fast with k (30 toys: 435 pairs, 4,060 groups of 3), so larger groups get a lower toy limit.
 - **Days:** from ⌈toys / toys per day⌉ (so every toy can be offered once) up to 40.
 - **Episodes:** capped for large inputs to keep memory under ~800 MB; the site shows the cap.
-- **Advanced settings:** learning rate α (tabular agent) and discount factor γ (both learning agents, default 1).
+- **Advanced settings:** learning rate α (tabular agent) and discount factor γ (linear agent only, default 1; the tabular agent always uses 1).
 - **Results:** the best rotation as a calendar, playtime charts for all agents, and the training curves of both learning agents.
 
 ### Project structure

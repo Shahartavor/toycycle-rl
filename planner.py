@@ -270,7 +270,7 @@ def plan_rotation(
     episodes: int,
     *,
     alpha: float = 0.5,
-    gamma: float = 1.0,
+    linear_gamma: float = 1.0,
     toys_per_day: int = DEFAULT_TOYS_PER_DAY,
     seeds: Sequence[int] = Q_SEEDS,
 ) -> dict[str, Any]:
@@ -279,8 +279,9 @@ def plan_rotation(
     `toys` holds (name, play_minutes, renewal_days) tuples or dicts with the
     keys name, minutes and renewal_days. `toys_per_day` (2, 3 or 4) is how
     many toys are offered each day, the same for the whole plan. `alpha` is the
-    tabular agent's learning rate; `gamma` (0 to 1) is the discount factor of both
-    learning agents, 1.0 by default (every remaining day counts fully). Raises
+    tabular agent's learning rate; `linear_gamma` (0 to 1) is the discount factor
+    of the linear agent only, 1.0 by default. The tabular agent always uses its own
+    gamma (QLearningConfig.gamma = 1.0). Raises
     ValueError for bad input.
     """
     started = time.perf_counter()
@@ -319,9 +320,11 @@ def plan_rotation(
     alpha = float(alpha)
     if not (0.0 < alpha <= 1.0):
         raise ValueError(f"Learning rate (alpha) must be in (0, 1], got {alpha}")
-    gamma = float(gamma)
-    if not (0.0 <= gamma <= 1.0):
-        raise ValueError(f"Discount factor (gamma) must be between 0 and 1, got {gamma}")
+    linear_gamma = float(linear_gamma)
+    if not (0.0 <= linear_gamma <= 1.0):
+        raise ValueError(
+            f"Discount factor (gamma) of the linear agent must be between 0 and 1, got {linear_gamma}"
+        )
 
     def make_env() -> ToyRotationEnv:
         return ToyRotationEnv(episode_days=days, toys=toy_tuples, toys_per_day=toys_per_day)
@@ -332,9 +335,7 @@ def plan_rotation(
     # Q-learning: trained with clock_cap=None (no hidden renewal upper bound).
     q_scores, q_best, histories = [], None, []
     for seed in seeds:
-        cfg = QLearningConfig(
-            episodes=episodes, alpha=alpha, gamma=gamma, seed=int(seed), clock_cap=None
-        )
+        cfg = QLearningConfig(episodes=episodes, alpha=alpha, seed=int(seed), clock_cap=None)
         trained = train_q_learning(make_env, config=cfg)
         histories.append([h.episode_return for h in trained.history])
         score, trace = _run_traced(env, trained.agent.as_greedy_policy(tie_break_seed=42))
@@ -348,10 +349,10 @@ def plan_rotation(
         )
     )
 
-    # Linear Q-learning: same seeds, episodes and gamma; keeps its own learning rate.
+    # Linear Q-learning: same seeds and episodes; its own learning rate and gamma.
     lin_scores, lin_best, lin_histories = [], None, []
     for seed in seeds:
-        lin_agent = train_per_toy(make_env, episodes=episodes, gamma=gamma, seed=int(seed))
+        lin_agent = train_per_toy(make_env, episodes=episodes, gamma=linear_gamma, seed=int(seed))
         lin_histories.append(lin_agent.episode_returns)
         score, trace = _run_traced(env, lin_agent)
         lin_scores.append(score)
@@ -394,7 +395,8 @@ def plan_rotation(
         "toys_per_day": toys_per_day,
         "episodes": episodes,
         "alpha": alpha,
-        "gamma": gamma,
+        "q_learning_gamma": QLearningConfig().gamma,
+        "linear_gamma": linear_gamma,
         "q_seeds": len(seeds),
         "agents": results,
         "best": best["key"],

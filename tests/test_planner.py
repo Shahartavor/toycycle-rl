@@ -154,14 +154,25 @@ def test_web_api_plan_and_errors() -> None:
 def test_plan_rejects_gamma_out_of_range():
     for bad in (-0.1, 1.5):
         with pytest.raises(ValueError, match="gamma"):
-            plan_rotation(TOYS, 7, 20, gamma=bad)
+            plan_rotation(TOYS, 7, 20, linear_gamma=bad)
 
 
 def test_plan_includes_linear_agent_and_gamma_for_any_toys_per_day():
     for per_day in (2, 3, 4):
-        result = plan_rotation(TOYS, 7, 30, gamma=0.5, toys_per_day=per_day, seeds=(0,))
-        assert result["gamma"] == 0.5
+        result = plan_rotation(TOYS, 7, 30, linear_gamma=0.5, toys_per_day=per_day, seeds=(0,))
+        assert result["linear_gamma"] == 0.5
+        assert result["q_learning_gamma"] == 1.0
         linear = next(a for a in result["agents"] if a["key"] == "linear")
         assert len(linear["rotation"]) == 7
         assert all(len(day["toys"]) == per_day for day in linear["rotation"])
         assert len(result["linear_training_curve"]) == 30
+
+
+def test_linear_gamma_does_not_change_tabular_results():
+    def tabular(result):
+        return next(a for a in result["agents"] if a["key"] == "q_learning")["mean_minutes"]
+
+    low = plan_rotation(TOYS, 7, 50, linear_gamma=0.3, seeds=(0,))
+    high = plan_rotation(TOYS, 7, 50, linear_gamma=1.0, seeds=(0,))
+    assert tabular(low) == tabular(high)
+    assert low["training_curve"] == high["training_curve"]
